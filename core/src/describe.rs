@@ -3,6 +3,7 @@
 //! types, typed dates and birth order. Both apps use these, so they read the same.
 
 use crate::date::FuzzyDate;
+use crate::index::Index;
 use crate::layout;
 use crate::model::{Event, Gender, Id, ParentKind, Partnership, PartnershipKind, Person, Tree};
 use crate::relationship::Relations;
@@ -53,6 +54,124 @@ pub fn partnership_status(p: &Partnership) -> String {
         kind.to_owned()
     } else {
         format!("{kind} · former")
+    }
+}
+
+/// Whether a person has any name to show: given names, a surname, birth names or a nickname.
+pub fn has_name(p: &Person) -> bool {
+    let n = &p.name;
+    [
+        &n.given,
+        &n.surname,
+        &n.birth_given,
+        &n.birth_surname,
+        &n.nickname,
+    ]
+    .iter()
+    .any(|s| !s.trim().is_empty())
+}
+
+/// Who an unnamed person is, after their nearest named relative (`layout.md`, "Unnamed
+/// people"): ("Ann Smith", "mother"). `None` for someone named, or with no named relative.
+pub fn placeholder(index: &Index, id: Id) -> Option<(String, String)> {
+    let tree = index.tree();
+    let me = tree.person(id).filter(|p| !has_name(p))?;
+    // The first named person in birth order, with what `me` is to them.
+    let first = |found: Vec<(Id, String)>| {
+        found
+            .into_iter()
+            .filter(|(r, _)| tree.person(*r).is_some_and(has_name))
+            .min_by_key(|(r, _)| tree.birth_key(*r))
+            .and_then(|(r, word)| Some((tree.person(r)?.display_name(), word)))
+    };
+    let gendered = |female: &str, male: &str, other: &str| {
+        match me.gender {
+            Some(Gender::Female) => female,
+            Some(Gender::Male) => male,
+            _ => other,
+        }
+        .to_owned()
+    };
+
+    let children = index
+        .child_sets_of(id)
+        .into_iter()
+        .filter_map(|(_, s)| Some((s.child?, parent_role(s.kind(), me.gender).to_lowercase())))
+        .collect();
+    let partners = index
+        .partnerships_of(id)
+        .into_iter()
+        .filter_map(|(_, p)| {
+            use PartnershipKind::*;
+            let married = matches!(
+                p.kind,
+                Some(Married | Remarried | Divorced | Separated | Reconciled)
+            );
+            let word = if married {
+                gendered("wife", "husband", "spouse")
+            } else {
+                "partner".to_owned()
+            };
+            let over = !p.current || matches!(p.kind, Some(Divorced | Annulled));
+            Some((p.other(id)?, if over { format!("ex-{word}") } else { word }))
+        })
+        .collect();
+    let parent_sets = index.parent_sets_of(id);
+    let parents = parent_sets
+        .iter()
+        .take(1)
+        .flat_map(|(_, s)| {
+            s.parents
+                .iter()
+                .map(|p| (*p, gendered("daughter", "son", "child")))
+        })
+        .collect();
+    let siblings = parent_sets
+        .first()
+        .and_then(|(_, primary)| {
+            let parent = *primary.parents.first()?;
+            Some(
+                index
+                    .child_sets_of(parent)
+                    .into_iter()
+                    .filter_map(|(_, s)| s.child)
+                    .filter(|c| {
+                        *c != id
+                            && index
+                                .parent_sets_of(*c)
+                                .first()
+                                .is_some_and(|(_, s)| s.parents == primary.parents)
+                    })
+                    .map(|c| (c, gendered("sister", "brother", "sibling")))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default();
+    first(children)
+        .or_else(|| first(partners))
+        .or_else(|| first(parents))
+        .or_else(|| first(siblings))
+}
+
+/// A person's name for lists, headings and messages: their name, or for someone unnamed who
+/// they are ("Ann Smith’s mother").
+pub fn name(tree: &Tree, id: Id) -> String {
+    match tree.person(id) {
+        Some(p) if has_name(p) => p.display_name(),
+        Some(_) => name_with(&Index::new(tree), id),
+        None => String::new(),
+    }
+}
+
+/// [`name`] with an index already built, for naming many people.
+pub fn name_with(index: &Index, id: Id) -> String {
+    match index.tree().person(id) {
+        Some(p) if has_name(p) => p.display_name(),
+        Some(_) => placeholder(index, id).map_or_else(
+            || "Unnamed".to_owned(),
+            |(who, word)| format!("{who}’s {word}"),
+        ),
+        None => String::new(),
     }
 }
 
@@ -157,7 +276,9 @@ impl Listed {
     }
 }
 
-fn listed(tree: &Tree, rel: Option<&Relations>, id: Id, p: &Person) -> Listed {
+fn listed(index: &Index, rel: Option<&Relations>, id: Id, p: &Person) -> Listed {
+    let tree = index.tree();
+    let name = name_with(index, id);
     let mut detail = Vec::new();
     if let Some(r) = rel {
         if tree.perspective() == Some(id) {
@@ -178,7 +299,7 @@ fn listed(tree: &Tree, rel: Option<&Relations>, id: Id, p: &Person) -> Listed {
         &n.birth_given,
         &n.birth_surname,
         &n.nickname,
-        &p.display_name(),
+        &name,
         &detail,
     ]
     .iter()
@@ -187,7 +308,7 @@ fn listed(tree: &Tree, rel: Option<&Relations>, id: Id, p: &Person) -> Listed {
     .join(" ");
     Listed {
         id,
-        name: p.display_name(),
+        name,
         detail,
         words,
     }
@@ -196,10 +317,11 @@ fn listed(tree: &Tree, rel: Option<&Relations>, id: Id, p: &Person) -> Listed {
 /// Everyone in the tree except `exclude`, sorted by name, for pickers and search.
 pub fn people(tree: &Tree, exclude: &[Id]) -> Vec<Listed> {
     let rel = tree.perspective().map(|me| Relations::new(tree, me));
+    let index = Index::new(tree);
     let mut out: Vec<Listed> = tree
         .living_people()
         .filter(|(id, _)| !exclude.contains(id))
-        .map(|(id, p)| listed(tree, rel.as_ref(), *id, p))
+        .map(|(id, p)| listed(&index, rel.as_ref(), *id, p))
         .collect();
     out.sort_by(|a, b| {
         a.name
@@ -307,6 +429,51 @@ mod tests {
         assert_eq!(found[0].id, dad);
         assert_eq!(search(t, "", &[]).len(), 2);
         assert!(search(t, "smith", &[]).is_empty());
+    }
+
+    #[test]
+    fn unnamed_people_are_named_after_a_relative() {
+        let (mut e, me) = editor();
+        assert_eq!(super::name(e.tree(), me), "Unnamed");
+        name(&mut e, me, "Jane", "Hale", "1990");
+        let mum = e
+            .add_relative(me, Relative::Parent, Some(Gender::Female))
+            .unwrap();
+        let dad = e.add_relative(me, Relative::Parent, None).unwrap();
+        let brother = e
+            .add_relative(me, Relative::Sibling, Some(Gender::Male))
+            .unwrap();
+        let partner = e
+            .add_relative(me, Relative::Partner { current: false }, Some(Gender::Male))
+            .unwrap();
+        let son = e
+            .add_relative(me, Relative::Child { with: None }, Some(Gender::Male))
+            .unwrap();
+        let t = e.tree();
+        assert_eq!(super::name(t, mum), "Jane Hale’s mother");
+        assert_eq!(super::name(t, dad), "Jane Hale’s parent");
+        assert_eq!(super::name(t, brother), "Jane Hale’s brother");
+        assert_eq!(super::name(t, partner), "Jane Hale’s ex-partner");
+        assert_eq!(super::name(t, son), "Jane Hale’s son");
+        // Lists and search use the same words.
+        assert_eq!(
+            search(t, "hale mother", &[]).first().map(|l| l.id),
+            Some(mum)
+        );
+
+        // Children come first: once the brother has a named son, he is that son's father.
+        let nephew = e
+            .add_relative(brother, Relative::Child { with: None }, Some(Gender::Male))
+            .unwrap();
+        name(&mut e, nephew, "Tom", "Hale", "2015");
+        assert_eq!(super::name(e.tree(), brother), "Tom Hale’s father");
+
+        let l = layout::layout(e.tree(), me, &layout::LayoutOptions::default());
+        let b = l.boxes.iter().find(|b| b.person == mum).unwrap();
+        assert!(b.unnamed);
+        assert_eq!(b.names, ["Jane Hale’s".to_owned(), "mother".to_owned()]);
+        assert_eq!(b.initials, "?");
+        assert!(!l.boxes.iter().find(|b| b.person == me).unwrap().unnamed);
     }
 
     #[test]

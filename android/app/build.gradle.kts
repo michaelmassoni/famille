@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.michaelmassoni.Bloodline"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
         ndk { abiFilters += abis }
     }
 

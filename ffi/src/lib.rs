@@ -74,6 +74,8 @@ pub struct PersonBox {
     pub role: BoxRole,
     /// The two name lines, top to bottom. Apps ellipsise them to fit.
     pub name_lines: Vec<String>,
+    /// No name of their own: the lines say who they are; draw them in italics.
+    pub unnamed: bool,
     pub initials: String,
     pub years: String,
     pub label: String,
@@ -317,6 +319,7 @@ fn convert(l: layout::Layout) -> TreeLayout {
                     Role::Ghost => BoxRole::Ghost,
                 },
                 name_lines: b.names.to_vec(),
+                unnamed: b.unnamed,
                 initials: b.initials,
                 years: b.years,
                 label: b.label,

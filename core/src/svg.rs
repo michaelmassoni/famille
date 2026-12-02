@@ -88,18 +88,19 @@ pub fn render(layout: &Layout, document: Option<&Document>) -> String {
             photo(&mut s, b, document);
             y += PHOTO_SPACE;
         }
+        // Unnamed people's lines say who they are, drawn as a hint (`layout.md`).
+        let name_weight = if b.unnamed { "400" } else { "600" };
         for (t, size, weight) in [
-            (&b.names[0], 14.0, "600"),
-            (&b.names[1], 14.0, "600"),
+            (&b.names[0], 14.0, name_weight),
+            (&b.names[1], 14.0, name_weight),
             (&b.years, 12.0, "400"),
             (&b.label, 12.0, "400"),
         ] {
             if !t.is_empty() {
-                let style = if std::ptr::eq(t, &b.label) {
-                    r#" font-style="italic""#
-                } else {
-                    ""
-                };
+                let hint = std::ptr::eq(t, &b.label)
+                    || (b.unnamed
+                        && (std::ptr::eq(t, &b.names[0]) || std::ptr::eq(t, &b.names[1])));
+                let style = if hint { r#" font-style="italic""# } else { "" };
                 let _ = writeln!(
                     s,
                     r#"<text x="{cx}" y="{y}" font-size="{size}" font-weight="{weight}" text-anchor="middle" fill="{text}"{style}>{}</text>"#,

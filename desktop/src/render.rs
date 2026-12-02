@@ -187,8 +187,18 @@ pub fn draw(cr: &cairo::Context, layout: &Layout, photos: &HashMap<Id, cairo::Im
         let dark_text = rgb(0x1a1a1a);
         let dim = rgb(0x5e5e5e);
         for (t, f, size, colour) in [
-            (&b.names[0], font(13.5, true, false), 13.5, dark_text),
-            (&b.names[1], font(13.5, true, false), 13.5, dark_text),
+            (
+                &b.names[0],
+                font(13.5, !b.unnamed, b.unnamed),
+                13.5,
+                dark_text,
+            ),
+            (
+                &b.names[1],
+                font(13.5, !b.unnamed, b.unnamed),
+                13.5,
+                dark_text,
+            ),
             (
                 &b.years,
                 font(11.5, false, false),

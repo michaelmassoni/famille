@@ -276,6 +276,9 @@ impl Person {
             &self.name.surname
         };
         match (given.is_empty(), surname.is_empty()) {
+            (true, true) if !self.name.nickname.trim().is_empty() => {
+                self.name.nickname.trim().to_owned()
+            }
             (true, true) => "Unnamed".to_owned(),
             (false, true) => given.clone(),
             (true, false) => surname.clone(),

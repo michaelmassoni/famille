@@ -38,10 +38,7 @@ fn find(root: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
 }
 
 fn header_text(tree: &Tree, focus: Id) -> (String, String) {
-    let name = tree
-        .person(focus)
-        .map(Person::display_name)
-        .unwrap_or_default();
+    let name = describe::name(tree, focus);
     (name, describe::subtitle(tree, focus))
 }
 
@@ -639,10 +636,7 @@ impl Sidebar {
             let (Some(ui), Some(id)) = (w.upgrade(), p.get()) else {
                 return;
             };
-            let display = ui
-                .with_tree(|t| t.person(id).map(Person::display_name))
-                .flatten()
-                .unwrap_or_default();
+            let display = ui.with_tree(|t| describe::name(t, id)).unwrap_or_default();
             let dialog = adw::AlertDialog::new(
                 Some(&format!("Delete {display}?")),
                 Some("Their partnerships and parent links are removed too. You can undo this."),
@@ -695,7 +689,12 @@ impl Sidebar {
         let (name, sub) = header_text(tree, id);
         self.name.set_label(&name);
         self.sub.set_label(&sub);
-        self.avatar.set_text(Some(&person.display_name()));
+        // Someone unnamed gets the avatar's plain icon, not initials from "Ann Smith’s mother".
+        self.avatar.set_text(
+            describe::has_name(person)
+                .then(|| person.display_name())
+                .as_deref(),
+        );
         let texture = person.photo.and_then(|mid| {
             ui.with_document(|d| {
                 let m = d.tree.media.get(&mid)?;
@@ -780,10 +779,7 @@ impl Sidebar {
         let g = group("Partners");
         for (pid, p) in partnerships {
             let Some(other) = p.other(id) else { continue };
-            let other_name = tree
-                .person(other)
-                .map(Person::display_name)
-                .unwrap_or_default();
+            let other_name = describe::name(tree, other);
             let row = adw::ExpanderRow::builder()
                 .title(other_name.as_str())
                 .use_markup(false)
@@ -879,7 +875,7 @@ impl Sidebar {
                 };
                 let role = describe::parent_role(kind, pp.gender);
                 let row = adw::ActionRow::builder()
-                    .title(pp.display_name())
+                    .title(describe::name(tree, *parent))
                     .use_markup(false)
                     .subtitle(role)
                     .activatable(true)

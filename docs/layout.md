@@ -12,7 +12,7 @@ layout(tree: &Tree, focus: PersonId, opts: &LayoutOptions) -> Layout
 LayoutOptions { parents: u8, children: u8, others: u8, direction: Down, show_labels: bool }
 
 Layout {
-    boxes: Vec<PersonBox>,      // person, x, y, w, h, role, name lines, years, label, fill
+    boxes: Vec<PersonBox>,      // person, x, y, w, h, role, name lines, unnamed, years, label, fill
     lines: Vec<Connector>,      // kind, polyline points
     bounds: Rect,
 }
@@ -40,6 +40,21 @@ its colour. The core works both out, so every app and export agrees:
 
 - **Name parts.** A current name falls back to the birth name and the other way round, so a
   box is never blank when either is known.
+- **Unnamed people** (no given name, surname, birth names or nickname, as when parents are added
+  automatically for a sibling) are called after their nearest named relative, so their box and
+  every list say who they are: "Ann Smith’s mother". The core looks first at their children,
+  then partners, then parents, then full siblings, and in each group takes the first named
+  person in birth order. The word follows the person's gender and link:
+  - for a child's parent, the parent role in lower case (mother, father, parent, godmother,
+    guardian and so on);
+  - for a partner, wife, husband or spouse when married, otherwise partner, with "ex-" when the
+    partnership is over;
+  - for a parent's child, daughter, son or child;
+  - for a sibling, sister, brother or sibling.
+
+  The box's two name lines are "Ann Smith’s" and "mother", and its `unnamed` flag is set so
+  apps draw them in italics, like a hint rather than a name. Initials are "?". Someone with no
+  named relative is "Unnamed".
 - **`names.show`** picks the given names and surname: `now` uses the current ones, `birth` the
   birth ones. `nowAndBirth` shows the current surname with a different birth surname after it
   in brackets ("Smith (Jones)"); `birthAndNow` the other way round ("Jones (Smith)"). Given

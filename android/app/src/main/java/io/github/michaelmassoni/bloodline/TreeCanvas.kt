@@ -263,8 +263,9 @@ private fun measureTexts(layout: TreeLayout, m: TextMeasurer): List<BoxTexts> {
         val w = (b.width - 12).toInt()
         BoxTexts(
             lines = listOf(
-                measure(b.nameLines.getOrElse(0) { "" }, NAME_SIZE, true, false, w),
-                measure(b.nameLines.getOrElse(1) { "" }, NAME_SIZE, true, false, w),
+                // Unnamed people's lines say who they are ("Ann Smith’s mother"): a hint, in italics.
+                measure(b.nameLines.getOrElse(0) { "" }, NAME_SIZE, !b.unnamed, b.unnamed, w),
+                measure(b.nameLines.getOrElse(1) { "" }, NAME_SIZE, !b.unnamed, b.unnamed, w),
                 measure(b.years, SMALL_SIZE, false, false, w),
                 measure(b.label, SMALL_SIZE, false, true, w),
             ),

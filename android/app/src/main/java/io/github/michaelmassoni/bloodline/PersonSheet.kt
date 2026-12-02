@@ -62,6 +62,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -192,7 +193,15 @@ private fun Header(model: TreeViewModel, d: PersonDetails, state: TreeState, exp
             Modifier.clickable(enabled = expanded && editable, onClick = choosePhoto),
         )
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-            Text(d.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                d.name,
+                style = MaterialTheme.typography.titleLarge,
+                // Someone unnamed is called after a relative ("Ann Smith’s mother"): a hint, not a name.
+                fontStyle = if (d.unnamed) FontStyle.Italic else null,
+                color = if (d.unnamed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (d.subtitle.isNotEmpty()) {
                 Text(
                     d.subtitle,

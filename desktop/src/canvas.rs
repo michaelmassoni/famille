@@ -647,8 +647,9 @@ fn box_node(
         ty += PHOTO_SPACE;
     }
     for (t, f, size, colour) in [
-        (&b.names[0], font(13.5, true, false), 13.5, text),
-        (&b.names[1], font(13.5, true, false), 13.5, text),
+        // Unnamed people's lines say who they are, drawn as a hint (`layout.md`).
+        (&b.names[0], font(13.5, !b.unnamed, b.unnamed), 13.5, text),
+        (&b.names[1], font(13.5, !b.unnamed, b.unnamed), 13.5, text),
         (
             &b.years,
             font(11.5, false, false),

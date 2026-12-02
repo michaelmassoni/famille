@@ -6,6 +6,7 @@ use bloodline_core::describe::{
     self, DATE_KEPT_AS_TEXT, GENDERS, PARENT_KINDS, PARTNERSHIP_KINDS, date_text,
 };
 use bloodline_core::edit::{self, EditError, Relative};
+use bloodline_core::index::Index;
 use bloodline_core::model::{Event, Gender, Id, NAMED_COLOURS, Partnership, Person, Tree};
 use bloodline_core::{layout, photo};
 
@@ -242,6 +243,8 @@ pub struct CustomValue {
 pub struct PersonDetails {
     pub id: String,
     pub name: String,
+    /// No name of their own: [`Self::name`] says who they are ("Ann Smith’s mother").
+    pub unnamed: bool,
     /// "Your father · 1930–2005".
     pub subtitle: String,
     pub initials: String,
@@ -337,6 +340,8 @@ fn record_id(s: &str) -> Result<Id, BloodlineError> {
 
 fn details(tree: &Tree, id: Id) -> PersonDetails {
     let p = &tree.people[&id];
+    // Built once: unnamed people among the partners and parents are named after relatives.
+    let index = Index::new(tree);
     let partners = tree
         .partnerships_of(id)
         .into_iter()
@@ -345,10 +350,7 @@ fn details(tree: &Tree, id: Id) -> PersonDetails {
             Some(PartnerInfo {
                 partnership: pid.to_string(),
                 person: other.to_string(),
-                name: tree
-                    .person(other)
-                    .map(Person::display_name)
-                    .unwrap_or_default(),
+                name: describe::name_with(&index, other),
                 status: describe::partnership_status(pp),
                 kind: PARTNERSHIP_KINDS
                     .iter()
@@ -381,7 +383,7 @@ fn details(tree: &Tree, id: Id) -> PersonDetails {
                     let pp = tree.person(*pid)?;
                     Some(ParentInfo {
                         person: pid.to_string(),
-                        name: pp.display_name(),
+                        name: describe::name_with(&index, *pid),
                         role: describe::parent_role(s.kind(), pp.gender).to_owned(),
                     })
                 })
@@ -399,9 +401,14 @@ fn details(tree: &Tree, id: Id) -> PersonDetails {
     };
     PersonDetails {
         id: id.to_string(),
-        name: p.display_name(),
+        name: describe::name_with(&index, id),
+        unnamed: !describe::has_name(p),
         subtitle: describe::subtitle(tree, id),
-        initials: layout::box_names(p, &tree.settings.names).1,
+        initials: if describe::has_name(p) {
+            layout::box_names(p, &tree.settings.names).1
+        } else {
+            "?".to_owned()
+        },
         photo: p
             .photo
             .filter(|m| tree.media.get(m).is_some_and(|m| !m.meta.deleted))

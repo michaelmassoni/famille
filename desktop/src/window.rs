@@ -1840,10 +1840,9 @@ impl Ui {
                 "save" => self.save(None::<fn(&Rc<Ui>)>),
                 "dump" => {
                     // Print the focused person's name, for checking merges.
-                    let name = self.focus().and_then(|f| {
-                        self.with_tree(|t| t.person(f).map(|p| p.display_name()))
-                            .flatten()
-                    });
+                    let name = self
+                        .focus()
+                        .and_then(|f| self.with_tree(|t| describe::name(t, f)));
                     eprintln!("[dump] focus: {}", name.unwrap_or_default());
                 }
                 "new" => self.new_tree(),
@@ -1939,8 +1938,8 @@ impl Ui {
                     let found = self
                         .with_tree(|t| {
                             t.living_people()
-                                .find(|(_, p)| p.display_name().to_lowercase().contains(&q))
                                 .map(|(id, _)| *id)
+                                .find(|id| describe::name(t, *id).to_lowercase().contains(&q))
                         })
                         .flatten();
                     if let Some(id) = found {

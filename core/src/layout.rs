@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::describe;
 use crate::index::Index;
 use crate::model::{ColourBy, Gender, Id, NameSettings, NameShow, ParentKind, Person, Tree};
 use crate::relationship::Relations;
@@ -65,6 +66,9 @@ pub struct PersonBox {
     /// The two name lines, top to bottom, worded by the tree's name settings. Apps ellipsise
     /// them to fit.
     pub names: [String; 2],
+    /// The person has no name: the name lines say who they are ("Ann Smith’s", "mother"), and
+    /// apps draw them as a hint, in italics (`layout.md`, "Unnamed people").
+    pub unnamed: bool,
     /// Shown in place of a missing photo.
     pub initials: String,
     pub years: String,
@@ -931,9 +935,17 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
         .iter()
         .map(|b| {
             let p = tree.person(b.person);
-            let (names, initials) = p
-                .map(|p| box_names(p, &tree.settings.names))
-                .unwrap_or_default();
+            let unnamed = p.is_some_and(|p| !describe::has_name(p));
+            let (names, initials) = if unnamed {
+                let lines = match describe::placeholder(&index, b.person) {
+                    Some((who, word)) => [format!("{who}’s"), word],
+                    None => ["Unnamed".to_owned(), String::new()],
+                };
+                (lines, "?".to_owned())
+            } else {
+                p.map(|p| box_names(p, &tree.settings.names))
+                    .unwrap_or_default()
+            };
             PersonBox {
                 person: b.person,
                 x: b.x - min_x,
@@ -942,6 +954,7 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
                 height,
                 role: b.role,
                 names,
+                unnamed,
                 initials,
                 years: p.map(years).unwrap_or_default(),
                 label: relations
