@@ -1,5 +1,5 @@
 {
-  description = "Bloodline: dev shells (Rust + GTK4/libadwaita; Android SDK/NDK) and the desktop package.";
+  description = "Famille: dev shells (Rust + GTK4/libadwaita; Android SDK/NDK) and the desktop package.";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   # Rust with the Android targets' standard libraries, for the Android shell only.
@@ -44,17 +44,17 @@
     in {
       packages.${system} = rec {
         desktop = pkgs.rustPlatform.buildRustPackage {
-          pname = "bloodline";
+          pname = "famille";
           version = (pkgs.lib.importTOML ./Cargo.toml).workspace.package.version;
           src = pkgs.lib.cleanSource ./.;
           cargoLock.lockFile = ./Cargo.lock;
-          # The desktop app and the `bloodline` command-line tool.
-          cargoBuildFlags = [ "-p" "bloodline-desktop" "-p" "bloodline-cli" ];
+          # The desktop app and the `famille` command-line tool.
+          cargoBuildFlags = [ "-p" "famille-desktop" "-p" "famille-cli" ];
           doCheck = false; # tests run in CI through the dev shell
           nativeBuildInputs = with pkgs; [ pkg-config wrapGAppsHook4 ];
           buildInputs = with pkgs; [ gtk4 libadwaita ];
           postInstall = ''
-            id=io.github.michaelmassoni.Bloodline
+            id=io.github.michaelmassoni.Famille
             install -Dm644 desktop/data/$id.desktop $out/share/applications/$id.desktop
             install -Dm644 desktop/data/$id.metainfo.xml $out/share/metainfo/$id.metainfo.xml
             install -Dm644 desktop/data/$id.mime.xml $out/share/mime/packages/$id.xml
@@ -62,10 +62,10 @@
           '';
           meta = {
             description = "A family tree kept in a file you own";
-            homepage = "https://github.com/michaelmassoni/bloodline";
+            homepage = "https://github.com/michaelmassoni/famille";
             license = pkgs.lib.licenses.gpl3Plus;
             platforms = pkgs.lib.platforms.linux;
-            mainProgram = "bloodline-desktop";
+            mainProgram = "famille-desktop";
           };
         };
         default = desktop;

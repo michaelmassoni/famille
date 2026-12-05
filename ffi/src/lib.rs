@@ -4,35 +4,43 @@
 //! flat records back (a laid-out tree, box by box), so every rule stays in the core and Kotlin
 //! only draws.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use bloodline_core::layout::{self, Fill, LineKind, Role};
-use bloodline_core::{Editor, Id, file};
+use famille_core::layout::{self, Fill, LineKind, Role};
+use famille_core::{Editor, Id, Tree, file, sync};
+
+mod person;
+mod save;
+
+pub use person::*;
+pub use save::*;
 
 uniffi::setup_scaffolding!();
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
-pub enum BloodlineError {
+pub enum FamilleError {
     /// The file couldn't be opened; the message is worded for the user.
     #[error("{reason}")]
     File { reason: String },
     #[error("no person with id {id}")]
     NoSuchPerson { id: String },
+    /// An edit was refused; the message is worded for the user.
+    #[error("{reason}")]
+    Edit { reason: String },
 }
 
-/// How much of the tree to show and how boxes look. Per device, not stored in the file.
+/// How boxes look. Per device, not stored in the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct LayoutOptions {
-    pub parents: u8,
-    pub children: u8,
-    pub others: u8,
     pub show_labels: bool,
     pub show_photos: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BoxRole {
-    Focus,
+    /// The home person, whom the tree is drawn around.
+    Home,
     Ancestor,
     Descendant,
     Partner,
@@ -64,12 +72,16 @@ pub struct PersonBox {
     pub role: BoxRole,
     /// The two name lines, top to bottom. Apps ellipsise them to fit.
     pub name_lines: Vec<String>,
+    /// No name of their own: the lines say who they are; draw them in italics.
+    pub unnamed: bool,
     pub initials: String,
     pub years: String,
     pub label: String,
     pub deceased: bool,
-    /// Whether to draw the fill through [`grey_out`]: deceased people (`layout.md`).
-    pub greyed: bool,
+    /// Where the dove marking a deceased person goes (`layout.md`), or `None`.
+    pub dove: Option<Dove>,
+    /// The width to fit (ellipsise) the name lines to: less when the dove is in the corner.
+    pub text_width: f64,
     pub fill: BoxFill,
     /// The fill on a light background (the light theme and print).
     pub light_rgb: u32,
@@ -108,6 +120,7 @@ pub struct Line {
 pub struct TreeLayout {
     pub boxes: Vec<PersonBox>,
     pub lines: Vec<Line>,
+    pub toggles: Vec<FoldToggle>,
     pub width: f64,
     pub height: f64,
     pub show_photos: bool,
@@ -117,6 +130,8 @@ pub struct TreeLayout {
 pub struct Sizes {
     pub photo_space: f64,
     pub photo_size: f64,
+    pub toggle_size: f64,
+    pub dove_size: f64,
 }
 
 /// Layout constants the app needs to draw boxes the way the desktop does.
@@ -125,43 +140,126 @@ pub fn sizes() -> Sizes {
     Sizes {
         photo_space: layout::PHOTO_SPACE,
         photo_size: layout::PHOTO_SIZE,
+        toggle_size: layout::TOGGLE_SIZE,
+        dove_size: layout::DOVE_SIZE,
     }
 }
 
-/// A deceased person's box fill, from their fill in either palette.
+/// Where a deceased person's dove goes: the top left of a `Sizes::dove_size` square, and
+/// whether it is a badge on the photo (draw a disc of the box's fill behind it, 6 wider).
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct Dove {
+    pub x: f64,
+    pub y: f64,
+    pub badge: bool,
+}
+
+/// A fold toggle on the tree (`layout.md`, "Folds"), centred on (`x`, `y`).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FoldToggle {
+    /// Pass to [`set_fold`] when pressed.
+    pub key: String,
+    pub x: f64,
+    pub y: f64,
+    pub open: bool,
+    /// "−", "+3" or "↑".
+    pub text: String,
+    /// The box it belongs to, which the app keeps still on screen when it is pressed.
+    pub person: String,
+}
+
+/// The dove marking deceased people, as SVG path data in a 24 × 24 square. Scale it to
+/// `Sizes::dove_size` and fill it with the box's secondary text colour.
 #[uniffi::export]
-pub fn grey_out(rgb: u32) -> u32 {
-    layout::grey_out(rgb)
+pub fn dove_path() -> String {
+    layout::dove_svg(0.0, 0.0, 24.0)
+}
+
+/// `folds` (as stored) with the toggle `key` pressed: now `open`, or folded.
+#[uniffi::export]
+pub fn set_fold(folds: Vec<String>, key: String, open: bool) -> Vec<String> {
+    let mut f = layout::Folds::from_strings(&folds);
+    if let Some(fold) = layout::Fold::parse(&key) {
+        f.set(fold, open);
+    }
+    f.to_strings()
 }
 
 /// An open tree.
 #[derive(uniffi::Object)]
 pub struct Session {
-    editor: Mutex<Editor>,
+    state: Mutex<State>,
     issues: Vec<String>,
+}
+
+/// Everything a session changes, behind one lock so the tree and what is known about its file
+/// never disagree.
+pub(crate) struct State {
+    pub(crate) editor: Editor,
+    /// The app's private folder for merge bases and backups (`sync`), if it has one.
+    pub(crate) root: Option<PathBuf>,
+    /// The fingerprint of the file's bytes as this session last read or wrote them.
+    pub(crate) fingerprint: Option<String>,
+    /// The tree as it was in the file then: the base for merging changes made elsewhere.
+    pub(crate) base: Option<Tree>,
+    /// Changes from another device waiting for the user to settle conflicts.
+    pub(crate) pending: Option<save::Pending>,
 }
 
 #[uniffi::export]
 impl Session {
-    /// Opens a `.bloodline` file from its bytes (Android reads them through SAF).
+    /// Opens a `.famille` file from its bytes (Android reads them through SAF). `data_dir` is
+    /// the app's private folder, where merge bases and backups are kept.
     #[uniffi::constructor]
-    pub fn open(bytes: Vec<u8>) -> Result<Arc<Self>, BloodlineError> {
-        let opened = file::from_bytes(&bytes).map_err(|e| BloodlineError::File {
+    pub fn open(bytes: Vec<u8>, data_dir: Option<String>) -> Result<Arc<Self>, FamilleError> {
+        let opened = file::from_bytes(&bytes).map_err(|e| FamilleError::File {
             reason: e.to_string(),
         })?;
+        let root = data_dir.map(PathBuf::from);
+        if let Some(root) = &root {
+            // Best effort: without a base, a later merge falls back to the newer change winning.
+            let _ = sync::store_base(root, &opened.document.tree);
+        }
         Ok(Arc::new(Self {
             issues: opened.issues.iter().map(ToString::to_string).collect(),
-            editor: Mutex::new(Editor::new(opened.document, opened.read_only)),
+            state: Mutex::new(State {
+                base: Some(opened.document.tree.clone()),
+                fingerprint: Some(sync::fingerprint(&bytes)),
+                editor: Editor::new(opened.document, opened.read_only),
+                root,
+                pending: None,
+            }),
         }))
     }
 
-    pub fn tree_name(&self) -> String {
-        self.editor().tree().name.clone()
+    /// A new tree with one person in it, who is "me" and where the tree starts. Save it to a
+    /// new file with [`Session::prepare_save`] (passing no current bytes).
+    #[uniffi::constructor]
+    pub fn create(name: String, data_dir: Option<String>) -> Arc<Self> {
+        let (editor, _) = Editor::new_tree(
+            name.trim(),
+            famille_core::edit::IdSource::Random,
+            famille_core::edit::Clock::System,
+        );
+        Arc::new(Self {
+            issues: Vec::new(),
+            state: Mutex::new(State {
+                editor,
+                root: data_dir.map(PathBuf::from),
+                fingerprint: None,
+                base: None,
+                pending: None,
+            }),
+        })
     }
 
-    /// True when the file is from a newer Bloodline: show it, don't save it.
+    pub fn tree_name(&self) -> String {
+        self.state().editor.tree().name.clone()
+    }
+
+    /// True when the file is from a newer Famille: show it, don't save it.
     pub fn is_read_only(&self) -> bool {
-        self.editor().is_read_only()
+        self.state().editor.is_read_only()
     }
 
     /// Problems found in the file, for the user to fix.
@@ -169,80 +267,102 @@ impl Session {
         self.issues.clone()
     }
 
-    /// Who the tree opens on and "Back to start" returns to.
-    pub fn start_person(&self) -> Option<String> {
-        self.editor().tree().start_person().map(|id| id.to_string())
+    /// The home person: whom the tree is drawn around, Home returns to, and labels are worded
+    /// from (`format.md`).
+    pub fn home_person(&self) -> Option<String> {
+        self.state().editor.tree().home().map(|id| id.to_string())
     }
 
-    /// The tree's own generation settings, with photos shown when anyone has one.
+    /// Whether `person` is (still) in the tree.
+    pub fn has_person(&self, person: String) -> bool {
+        parse_id(&person).is_some_and(|id| self.state().editor.tree().person(id).is_some())
+    }
+
+    /// Photos shown when anyone has one, labels off.
     pub fn default_options(&self) -> LayoutOptions {
-        let e = self.editor();
-        let g = e.tree().settings.generations;
         LayoutOptions {
-            parents: g.parents,
-            children: g.children,
-            others: g.others,
             show_labels: false,
-            show_photos: e.tree().has_photos(),
+            show_photos: self.state().editor.tree().has_photos(),
         }
     }
 
-    /// The tree laid out around `focus`.
+    /// The whole family laid out around `home`, with this device's `folds` for this tree (as
+    /// [`set_fold`] and [`Session::reveal`] return them).
     pub fn layout(
         &self,
-        focus: String,
+        home: String,
         options: LayoutOptions,
-    ) -> Result<TreeLayout, BloodlineError> {
-        let e = self.editor();
-        let tree = e.tree();
-        let focus = parse_id(&focus)
-            .filter(|id| tree.person(*id).is_some())
-            .ok_or(BloodlineError::NoSuchPerson { id: focus })?;
+        folds: Vec<String>,
+    ) -> Result<TreeLayout, FamilleError> {
+        let st = self.state();
+        let tree = st.editor.tree();
+        let home = person_in(tree, &home)?;
         let opts = layout::LayoutOptions {
-            parents: options.parents,
-            children: options.children,
-            others: options.others,
             show_labels: options.show_labels,
             show_photos: options.show_photos,
         };
-        Ok(convert(layout::layout(tree, focus, &opts)))
+        let folds = layout::Folds::from_strings(&folds);
+        Ok(convert(layout::layout(tree, home, &folds, &opts)))
+    }
+
+    /// `folds` with whatever is folded between the drawing and `person` opened, so they can be
+    /// shown (search, pickers). `None` when they can't be reached that way: offer to make them
+    /// the home person instead.
+    pub fn reveal(
+        &self,
+        home: String,
+        folds: Vec<String>,
+        person: String,
+    ) -> Result<Option<Vec<String>>, FamilleError> {
+        let st = self.state();
+        let tree = st.editor.tree();
+        let (home, person) = (person_in(tree, &home)?, person_in(tree, &person)?);
+        let mut f = layout::Folds::from_strings(&folds);
+        Ok(layout::reveal(tree, home, &mut f, person).then(|| f.to_strings()))
     }
 
     /// The bytes of a media file (a profile photo), by media id.
     pub fn media(&self, media: String) -> Option<Vec<u8>> {
-        let e = self.editor();
-        let doc = e.document();
+        let st = self.state();
+        let doc = st.editor.document();
         let m = doc.tree.media.get(&parse_id(&media)?)?;
         doc.media.get(&m.file).cloned()
     }
 }
 
 impl Session {
-    fn editor(&self) -> MutexGuard<'_, Editor> {
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         // A panic while holding the lock can't leave the editor half-changed (edits are
         // transactions), so a poisoned lock is still safe to use.
-        self.editor.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
-fn parse_id(s: &str) -> Option<Id> {
+pub(crate) fn parse_id(s: &str) -> Option<Id> {
     s.parse().ok()
 }
 
+fn person_in(tree: &Tree, id: &str) -> Result<Id, FamilleError> {
+    parse_id(id)
+        .filter(|id| tree.person(*id).is_some())
+        .ok_or_else(|| FamilleError::NoSuchPerson { id: id.to_owned() })
+}
 fn convert(l: layout::Layout) -> TreeLayout {
+    let photos = l.show_photos;
     TreeLayout {
         boxes: l
             .boxes
             .into_iter()
             .map(|b| PersonBox {
-                greyed: b.greyed(),
+                dove: b.dove(photos).map(|(x, y, badge)| Dove { x, y, badge }),
+                text_width: b.text_width(photos),
                 person: b.person.to_string(),
                 x: b.x,
                 y: b.y,
                 width: b.width,
                 height: b.height,
                 role: match b.role {
-                    Role::Focus => BoxRole::Focus,
+                    Role::Home => BoxRole::Home,
                     Role::Ancestor => BoxRole::Ancestor,
                     Role::Descendant => BoxRole::Descendant,
                     Role::Partner => BoxRole::Partner,
@@ -250,6 +370,7 @@ fn convert(l: layout::Layout) -> TreeLayout {
                     Role::Ghost => BoxRole::Ghost,
                 },
                 name_lines: b.names.to_vec(),
+                unnamed: b.unnamed,
                 initials: b.initials,
                 years: b.years,
                 label: b.label,
@@ -285,6 +406,18 @@ fn convert(l: layout::Layout) -> TreeLayout {
                 points: c.points.into_iter().map(|(x, y)| Point { x, y }).collect(),
             })
             .collect(),
+        toggles: l
+            .toggles
+            .iter()
+            .map(|t| FoldToggle {
+                key: t.fold.key(),
+                x: t.x,
+                y: t.y,
+                open: t.open,
+                text: t.text(),
+                person: t.person.to_string(),
+            })
+            .collect(),
         width: l.width,
         height: l.height,
         show_photos: l.show_photos,
@@ -294,8 +427,8 @@ fn convert(l: layout::Layout) -> TreeLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bloodline_core::edit::{Clock, IdSource, Relative};
-    use bloodline_core::model::Timestamp;
+    use famille_core::edit::{Clock, IdSource, Relative};
+    use famille_core::model::Timestamp;
 
     /// A small invented family, saved to bytes the way a file on disk would be.
     fn family() -> (Vec<u8>, Id, Id) {
@@ -320,25 +453,28 @@ mod tests {
     #[test]
     fn opens_a_file_and_lays_it_out() {
         let (bytes, me, mum) = family();
-        let s = Session::open(bytes).unwrap();
+        let s = Session::open(bytes, None).unwrap();
         assert_eq!(s.tree_name(), "Fixture");
         assert!(!s.is_read_only());
         assert!(s.issues().is_empty());
-        assert_eq!(s.start_person(), Some(me.to_string()));
+        assert_eq!(s.home_person(), Some(me.to_string()));
 
-        let l = s.layout(me.to_string(), s.default_options()).unwrap();
+        let l = s
+            .layout(me.to_string(), s.default_options(), Vec::new())
+            .unwrap();
         assert_eq!(l.boxes.len(), 3);
-        let focus = l.boxes.iter().find(|b| b.role == BoxRole::Focus).unwrap();
-        assert_eq!(focus.person, me.to_string());
-        assert_eq!(focus.name_lines.join(" ").trim(), "Ann Lee");
-        assert!(!focus.greyed);
+        let home = l.boxes.iter().find(|b| b.role == BoxRole::Home).unwrap();
+        assert_eq!(home.person, me.to_string());
+        assert_eq!(home.name_lines.join(" ").trim(), "Ann Lee");
+        assert!(home.dove.is_none());
         let m = l
             .boxes
             .iter()
             .find(|b| b.person == mum.to_string())
             .unwrap();
-        assert!(m.greyed && m.deceased);
-        assert_eq!(grey_out(0x808080), 0x808080);
+        assert!(m.deceased && m.dove.is_some_and(|d| !d.badge));
+        assert!(m.text_width < home.text_width);
+        assert!(dove_path().starts_with('M'));
         assert!(l.lines.iter().any(|x| x.style == LineStyle::Partner));
         assert!(l.lines.iter().any(|x| x.style == LineStyle::Child));
         let partner = l
@@ -357,29 +493,65 @@ mod tests {
     }
 
     #[test]
+    fn folds_and_reveal() {
+        let (bytes, me, mum) = family();
+        let s = Session::open(bytes, None).unwrap();
+        let opts = s.default_options();
+        let l = s.layout(me.to_string(), opts, Vec::new()).unwrap();
+        // Ann's parents are open, with a toggle on the line into her box.
+        let up = l
+            .toggles
+            .iter()
+            .find(|t| t.person == me.to_string())
+            .unwrap();
+        assert!(up.open && up.text == "−");
+        let folds = set_fold(Vec::new(), up.key.clone(), false);
+        let l = s.layout(me.to_string(), opts, folds.clone()).unwrap();
+        assert!(!l.boxes.iter().any(|b| b.person == mum.to_string()));
+        assert_eq!(
+            l.toggles.iter().find(|t| t.key == up.key).unwrap().text,
+            "↑"
+        );
+        // Revealing her mother opens it again.
+        let opened = s
+            .reveal(me.to_string(), folds, mum.to_string())
+            .unwrap()
+            .unwrap();
+        let l = s.layout(me.to_string(), opts, opened).unwrap();
+        assert!(l.boxes.iter().any(|b| b.person == mum.to_string()));
+    }
+
+    #[test]
     fn layout_matches_the_core() {
         let (bytes, me, _) = family();
-        let s = Session::open(bytes.clone()).unwrap();
-        let ours = s.layout(me.to_string(), s.default_options()).unwrap();
+        let s = Session::open(bytes.clone(), None).unwrap();
+        let ours = s
+            .layout(me.to_string(), s.default_options(), Vec::new())
+            .unwrap();
         let doc = file::from_bytes(&bytes).unwrap().document;
-        let core = layout::layout(&doc.tree, me, &layout::LayoutOptions::default());
+        let core = layout::layout(
+            &doc.tree,
+            me,
+            &layout::Folds::default(),
+            &layout::LayoutOptions::default(),
+        );
         assert_eq!(ours, convert(core));
     }
 
     #[test]
     fn refuses_garbage_and_unknown_people() {
         assert!(matches!(
-            Session::open(b"not a zip".to_vec()),
-            Err(BloodlineError::File { .. })
+            Session::open(b"not a zip".to_vec(), None),
+            Err(FamilleError::File { .. })
         ));
         let (bytes, _, _) = family();
-        let s = Session::open(bytes).unwrap();
+        let s = Session::open(bytes, None).unwrap();
         let opts = s.default_options();
         assert!(matches!(
-            s.layout("nonsense".into(), opts),
-            Err(BloodlineError::NoSuchPerson { .. })
+            s.layout("nonsense".into(), opts, Vec::new()),
+            Err(FamilleError::NoSuchPerson { .. })
         ));
-        assert!(s.layout(Id::nil().to_string(), opts).is_err());
+        assert!(s.layout(Id::nil().to_string(), opts, Vec::new()).is_err());
         assert_eq!(s.media("nonsense".into()), None);
     }
 }

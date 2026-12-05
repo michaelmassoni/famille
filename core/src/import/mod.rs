@@ -76,7 +76,7 @@ pub fn from_path(path: &Path, ids: &mut IdSource, now: Timestamp) -> Result<Impo
             }
         }
         _ => {
-            return Err(FileError::NotBloodline(format!(
+            return Err(FileError::NotFamille(format!(
                 "can't import .{ext} files (use .txt, .ged or .gdz)"
             )));
         }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No INTERNET permission: Bloodline never touches the network. -->
+<!-- No INTERNET permission: Famille never touches the network. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
@@ -8,7 +8,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Bloodline">
+        android:theme="@style/Theme.Famille">
 
         <activity
             android:name=".MainActivity"
@@ -18,12 +18,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Open .bloodline files from a file manager or a sync app. -->
+            <!-- Open .famille files from a file manager or a sync app. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
+                <data android:mimeType="application/vnd.famille+zip" />
+                <!-- Trees saved before the app was renamed from Bloodline. -->
                 <data android:mimeType="application/vnd.bloodline+zip" />
             </intent-filter>
         </activity>

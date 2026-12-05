@@ -6,7 +6,7 @@ members = ["core", "cli", "desktop", "ffi"]
 version = "1.0.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/michaelmassoni/bloodline"
+repository = "https://github.com/michaelmassoni/famille"
 rust-version = "1.88"
 
 [workspace.lints.rust]

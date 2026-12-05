@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use bloodline_core::edit::{EditError, Editor, IdSource, Relative};
-use bloodline_core::layout::{self, LayoutOptions};
-use bloodline_core::merge::{self, Conflict, Pick};
-use bloodline_core::model::{ColourBy, Gender, Id, NameShow, Person, Settings, Timestamp, Tree};
-use bloodline_core::{file, svg, sync};
+use famille_core::edit::{EditError, Editor, IdSource, Relative};
+use famille_core::layout::{self, LayoutOptions};
+use famille_core::merge::{self, Conflict, Pick};
+use famille_core::model::{ColourBy, Gender, Id, NameShow, Person, Settings, Timestamp, Tree};
+use famille_core::{describe, file, svg, sync};
 use gtk::{gio, glib};
 
 use crate::canvas::Canvas;
@@ -62,9 +62,9 @@ pub struct Doc {
     pub monitor: Option<gio::FileMonitor>,
 }
 
-/// Where merge bases and backups are kept (`~/.local/share/bloodline`).
+/// Where merge bases and backups are kept (`~/.local/share/famille`).
 fn data_root() -> PathBuf {
-    glib::user_data_dir().join("bloodline")
+    glib::user_data_dir().join("famille")
 }
 
 /// Where a merge brings changes from.
@@ -79,7 +79,10 @@ enum Source {
 #[derive(Default)]
 struct AppState {
     doc: Option<Doc>,
+    /// The selected person, shown in the sidebar (the tree is drawn around the home person).
     focus: Option<Id>,
+    /// This device's folds for the open tree (`layout.md`, "Folds"), kept in the config dir.
+    folds: layout::Folds,
     show_labels: bool,
     show_photos: bool,
 }
@@ -105,7 +108,6 @@ pub struct Ui {
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
     search_results: gtk::ListBox,
-    generations: [adw::SpinRow; 3],
     labels_row: adw::SwitchRow,
     photos_row: adw::SwitchRow,
     display: DisplayRows,
@@ -118,13 +120,13 @@ pub struct Ui {
 }
 
 fn config_file() -> PathBuf {
-    glib::user_config_dir().join("bloodline").join("last-file")
+    glib::user_config_dir().join("famille").join("last-file")
 }
 
 impl Ui {
     pub fn new(app: &adw::Application) -> Rc<Self> {
         let canvas = Canvas::new();
-        let title = adw::WindowTitle::new("Bloodline", "");
+        let title = adw::WindowTitle::new("Famille", "");
 
         let header = adw::HeaderBar::new();
         header.set_title_widget(Some(&title));
@@ -176,7 +178,7 @@ impl Ui {
         save_section.append_submenu(Some("Export"), &export_menu);
         menu.append_section(None, &save_section);
         let view_section = gio::Menu::new();
-        view_section.append(Some("About Bloodline"), Some("app.about"));
+        view_section.append(Some("About Famille"), Some("app.about"));
         menu.append_section(None, &view_section);
         let menu_button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
@@ -241,17 +243,6 @@ impl Ui {
         let options_list = gtk::ListBox::new();
         options_list.add_css_class("boxed-list");
         options_list.set_selection_mode(gtk::SelectionMode::None);
-        let spin = |title: &str| {
-            let row = adw::SpinRow::with_range(0.0, 12.0, 1.0);
-            row.set_title(title);
-            options_list.append(&row);
-            row
-        };
-        let generations = [
-            spin("Parent generations"),
-            spin("Child generations"),
-            spin("Other relatives"),
-        ];
         let labels_row = adw::SwitchRow::builder()
             .title("Show relationships")
             .build();
@@ -313,7 +304,7 @@ impl Ui {
             .sidebar_width_fraction(0.28)
             .build();
         let calendar_toggle = gtk::ToggleButton::builder()
-            .icon_name("bloodline-birthday-symbolic")
+            .icon_name("famille-birthday-symbolic")
             .tooltip_text("Birthdays and Anniversaries (Ctrl+K)")
             .build();
         header.pack_end(&calendar_toggle);
@@ -356,7 +347,7 @@ impl Ui {
         }
         let empty = adw::StatusPage::builder()
             .icon_name("system-users-symbolic")
-            .title("Bloodline")
+            .title("Famille")
             .description("Your family tree, kept in a file you own")
             .child(&empty_buttons)
             .build();
@@ -379,7 +370,7 @@ impl Ui {
 
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Bloodline")
+            .title("Famille")
             .default_width(1280)
             .default_height(820)
             .content(&toasts)
@@ -407,7 +398,6 @@ impl Ui {
             search_bar,
             search_entry,
             search_results,
-            generations,
             labels_row,
             photos_row,
             display,
@@ -430,6 +420,12 @@ impl Ui {
         self.canvas.on_select(move |id| {
             if let Some(ui) = ui.upgrade() {
                 ui.set_focus(id, true);
+            }
+        });
+        let ui = Rc::downgrade(self);
+        self.canvas.on_toggle(move |t| {
+            if let Some(ui) = ui.upgrade() {
+                ui.toggle_fold(t);
             }
         });
 
@@ -531,21 +527,6 @@ impl Ui {
         });
 
         // Tree options.
-        for (i, row) in self.generations.iter().enumerate() {
-            let ui = Rc::downgrade(self);
-            row.connect_value_notify(move |r| {
-                let Some(ui) = ui.upgrade() else { return };
-                if ui.building.get() {
-                    return;
-                }
-                let value = r.value() as u8;
-                ui.edit_settings(|s| match i {
-                    0 => s.generations.parents = value,
-                    1 => s.generations.children = value,
-                    _ => s.generations.others = value,
-                });
-            });
-        }
         self.connect_display();
         let ui = Rc::downgrade(self);
         self.labels_row.connect_active_notify(move |r| {
@@ -628,7 +609,7 @@ impl Ui {
     }
 
     /// Reads the whole document (tree and media files).
-    pub fn with_document<R>(&self, f: impl FnOnce(&bloodline_core::Document) -> R) -> Option<R> {
+    pub fn with_document<R>(&self, f: impl FnOnce(&famille_core::Document) -> R) -> Option<R> {
         self.state
             .borrow()
             .doc
@@ -681,7 +662,7 @@ impl Ui {
             return self.toast("The file is missing from the tree");
         };
         let dir = glib::user_cache_dir()
-            .join("bloodline")
+            .join("famille")
             .join("open")
             .join(media.to_string());
         let safe: String = name
@@ -729,7 +710,7 @@ impl Ui {
                 let prepared = gio::spawn_blocking(move || {
                     std::fs::read(&path)
                         .map_err(|e| e.to_string())
-                        .and_then(|b| bloodline_core::photo::prepare(&b).map_err(|e| e.to_string()))
+                        .and_then(|b| famille_core::photo::prepare(&b).map_err(|e| e.to_string()))
                 })
                 .await;
                 match prepared {
@@ -833,25 +814,122 @@ impl Ui {
         self.edit(true, |e| e.update_settings(settings));
     }
 
+    /// Selects a person: their box is outlined and the sidebar shows them. The drawing stays as
+    /// it is; someone folded away is revealed first (`layout.md`, "Folds"). With
+    /// `keep_on_screen` (a click on the tree) the view doesn't move, otherwise it centres on
+    /// them.
     pub fn set_focus(self: &Rc<Self>, id: Id, keep_on_screen: bool) {
-        if self.focus() == Some(id) {
+        let drawn = self.canvas.shows(id);
+        if self.focus() == Some(id) && drawn {
             return;
         }
+        if !drawn {
+            let revealed = {
+                let mut st = self.state.borrow_mut();
+                let st = &mut *st;
+                match st.doc.as_ref() {
+                    Some(doc) => {
+                        let tree = doc.editor.tree();
+                        tree.home()
+                            .is_some_and(|home| layout::reveal(tree, home, &mut st.folds, id))
+                    }
+                    None => false,
+                }
+            };
+            if !revealed {
+                self.offer_home(id);
+                return;
+            }
+            self.save_folds();
+        }
         self.state.borrow_mut().focus = Some(id);
-        self.refresh(keep_on_screen.then_some(id), true);
-        if !keep_on_screen {
+        if drawn {
+            self.canvas.set_selected(Some(id));
+            self.rebuild_sidebar();
+        } else {
+            self.refresh(None, true);
+        }
+        if !keep_on_screen || !drawn {
             self.canvas.centre_on(id);
         }
     }
 
-    fn go_home(self: &Rc<Self>) {
-        let target = self.with_tree(|t| {
-            t.settings
-                .default_focus
-                .or(t.settings.me)
-                .filter(|id| t.person(*id).is_some())
+    /// For someone the drawing can't reach by opening folds: offer to draw the tree around them.
+    fn offer_home(self: &Rc<Self>, id: Id) {
+        let name = self
+            .with_tree(|t| describe::name(t, id))
+            .unwrap_or_default();
+        let toast = adw::Toast::builder()
+            .title(format!("{name} isn’t in this view"))
+            .button_label("Make Home Person")
+            .timeout(8)
+            .build();
+        let ui = Rc::downgrade(self);
+        toast.connect_button_clicked(move |_| {
+            if let Some(ui) = ui.upgrade() {
+                ui.make_home(id);
+            }
         });
-        if let Some(Some(id)) = target {
+        self.toasts.add_toast(toast);
+    }
+
+    /// Makes `id` the home person: the tree is drawn around them, and labels are worded from
+    /// their point of view. Their box stays where it was on screen while the tree moves.
+    pub fn make_home(self: &Rc<Self>, id: Id) {
+        self.state.borrow_mut().focus = Some(id);
+        let mut settings = match self.with_tree(|t| t.settings.clone()) {
+            Some(s) => s,
+            None => return,
+        };
+        settings.set_home(id);
+        let done = {
+            let mut st = self.state.borrow_mut();
+            st.doc
+                .as_mut()
+                .map(|doc| doc.editor.update_settings(settings))
+        };
+        match done {
+            Some(Ok(())) => {
+                let shown = self.canvas.shows(id);
+                self.refresh(Some(id), true);
+                if !shown {
+                    self.canvas.centre_on(id);
+                }
+            }
+            Some(Err(e)) => self.toast(&capitalise(&e.to_string())),
+            None => {}
+        }
+    }
+
+    /// Presses a fold toggle, keeping its box still on screen.
+    fn toggle_fold(self: &Rc<Self>, t: layout::Toggle) {
+        self.state.borrow_mut().folds.set(t.fold.clone(), !t.open);
+        self.save_folds();
+        self.refresh(Some(t.person), false);
+    }
+
+    /// Where this device keeps a tree's folds.
+    fn folds_file(tree: &Tree) -> PathBuf {
+        glib::user_config_dir()
+            .join("famille")
+            .join("folds")
+            .join(tree.id.to_string())
+    }
+
+    fn save_folds(&self) {
+        let st = self.state.borrow();
+        let Some(doc) = st.doc.as_ref() else { return };
+        let path = Self::folds_file(doc.editor.tree());
+        let text = st.folds.to_strings().join("\n");
+        // Best effort: folds are a convenience, not data.
+        let _ = path
+            .parent()
+            .map(std::fs::create_dir_all)
+            .map(|_| std::fs::write(&path, text));
+    }
+
+    fn go_home(self: &Rc<Self>) {
+        if let Some(Some(id)) = self.with_tree(Tree::home) {
             self.set_focus(id, false);
             self.canvas.centre_on(id);
         }
@@ -859,49 +937,7 @@ impl Ui {
 
     pub fn add_relative(self: &Rc<Self>, relative: Relative, gender: Option<Gender>) {
         let Some(focus) = self.focus() else { return };
-        // A new child is the child of the person and their current partner, if there is one.
-        let relative = match relative {
-            Relative::Child { with: None } => Relative::Child {
-                with: self
-                    .with_tree(|t| {
-                        let current: Vec<Id> = t
-                            .partnerships_of(focus)
-                            .into_iter()
-                            .filter(|(_, p)| p.current)
-                            .filter_map(|(_, p)| p.other(focus))
-                            .collect();
-                        (current.len() == 1).then(|| current[0])
-                    })
-                    .flatten(),
-            },
-            r => r,
-        };
-        let surname = self
-            .with_tree(|t| {
-                let p = t.person(focus)?;
-                let birth = if p.name.birth_surname.is_empty() {
-                    &p.name.surname
-                } else {
-                    &p.name.birth_surname
-                };
-                match relative {
-                    Relative::Child { .. } => Some(p.name.surname.clone()),
-                    Relative::Sibling => Some(birth.clone()),
-                    Relative::Parent if gender == Some(Gender::Male) => Some(birth.clone()),
-                    _ => None,
-                }
-            })
-            .flatten()
-            .unwrap_or_default();
-        let new = self.edit(false, |e| {
-            let id = e.add_relative(focus, relative, gender)?;
-            if !surname.is_empty() {
-                let mut p = e.tree().people[&id].clone();
-                p.name.surname = surname;
-                e.update_person(id, p)?;
-            }
-            Ok(id)
-        });
+        let new = self.edit(false, |e| e.add_family_member(focus, relative, gender));
         if let Some(id) = new {
             self.set_focus(id, false);
             sidebar::focus_first_field(&self.sidebar_slot);
@@ -939,12 +975,9 @@ impl Ui {
                 Some(doc) => {
                     let tree = doc.editor.tree();
                     // The focus may have been deleted (or undone away).
-                    let valid = focus.filter(|id| tree.person(*id).is_some()).or_else(|| {
-                        tree.settings
-                            .default_focus
-                            .filter(|id| tree.person(*id).is_some())
-                            .or_else(|| tree.living_people().next().map(|(id, _)| *id))
-                    });
+                    let valid = focus
+                        .filter(|id| tree.person(*id).is_some())
+                        .or_else(|| tree.home());
                     let (u, r) = (
                         doc.editor.undo_label().is_some(),
                         doc.editor.redo_label().is_some(),
@@ -988,29 +1021,19 @@ impl Ui {
         let st = self.state.borrow();
         let doc = st.doc.as_ref().expect("checked");
         let tree = doc.editor.tree();
-        let Some(focus) = st.focus else {
+        let (Some(focus), Some(home)) = (st.focus, tree.home()) else {
             return;
         };
-        let g = tree.settings.generations;
         let opts = LayoutOptions {
-            parents: g.parents,
-            children: g.children,
-            others: g.others,
             show_labels: st.show_labels,
             show_photos: st.show_photos,
         };
         self.canvas.sync_photos(doc.editor.document());
-        let l = crate::timed("layout", || layout::layout(tree, focus, &opts));
-        self.canvas.set_layout(l, focus, keep);
+        let l = crate::timed("layout", || layout::layout(tree, home, &st.folds, &opts));
+        self.canvas.set_layout(l, keep);
+        self.canvas.set_selected(Some(focus));
 
         self.building.set(true);
-        for (row, v) in self
-            .generations
-            .iter()
-            .zip([g.parents, g.children, g.others])
-        {
-            row.set_value(f64::from(v));
-        }
         self.labels_row.set_active(st.show_labels);
         self.photos_row.set_active(st.show_photos);
         let names = &tree.settings.names;
@@ -1081,7 +1104,7 @@ impl Ui {
         let st = self.state.borrow();
         match st.doc.as_ref() {
             None => {
-                self.title.set_title("Bloodline");
+                self.title.set_title("Famille");
                 self.title.set_subtitle("");
             }
             Some(doc) => {
@@ -1108,34 +1131,15 @@ impl Ui {
         while let Some(row) = self.search_results.row_at_index(0) {
             self.search_results.remove(&row);
         }
-        let q = query.trim().to_lowercase();
-        let matches: Vec<(Id, String, String)> = if q.is_empty() {
+        let matches: Vec<(Id, String, String)> = if query.trim().is_empty() {
             Vec::new()
         } else {
             self.with_tree(|t| {
-                let mut m: Vec<(Id, String, String)> = t
-                    .living_people()
-                    .filter(|(_, p)| {
-                        let n = &p.name;
-                        [
-                            &n.given,
-                            &n.surname,
-                            &n.birth_given,
-                            &n.birth_surname,
-                            &n.nickname,
-                        ]
-                        .iter()
-                        .map(|s| s.to_lowercase())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                        .contains(&q)
-                            || p.display_name().to_lowercase().contains(&q)
-                    })
-                    .map(|(id, p)| (*id, p.display_name(), layout::years(p)))
-                    .collect();
-                m.sort_by(|a, b| a.1.cmp(&b.1));
-                m.truncate(8);
-                m
+                describe::search(t, query, &[])
+                    .into_iter()
+                    .take(8)
+                    .map(|l| (l.id, l.name, l.detail))
+                    .collect()
             })
             .unwrap_or_default()
         };
@@ -1155,7 +1159,11 @@ impl Ui {
     // ---- Documents ----------------------------------------------------------------------
 
     fn load(self: &Rc<Self>, editor: Editor, path: Option<PathBuf>) {
-        let focus = editor.tree().start_person();
+        let focus = editor.tree().home();
+        // This device's folds for this tree, if it has opened it before.
+        let folds = std::fs::read_to_string(Self::folds_file(editor.tree()))
+            .map(|s| layout::Folds::from_strings(s.lines()))
+            .unwrap_or_default();
         if let Some(p) = &path {
             remember(p);
         }
@@ -1176,6 +1184,7 @@ impl Ui {
                 monitor: None,
             });
             st.focus = focus;
+            st.folds = folds;
         }
         self.close_confirmed.set(false);
         self.refresh(None, true);
@@ -1196,7 +1205,7 @@ impl Ui {
         let (editor, me) = Editor::new_tree(
             "My Family",
             IdSource::Random,
-            bloodline_core::edit::Clock::System,
+            famille_core::edit::Clock::System,
         );
         self.load(editor, None);
         self.set_focus(me, false);
@@ -1208,7 +1217,7 @@ impl Ui {
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        if bloodline_core::import::EXTENSIONS.contains(&ext.as_str()) {
+        if famille_core::import::EXTENSIONS.contains(&ext.as_str()) {
             return self.import(path);
         }
         match file::open(path) {
@@ -1220,9 +1229,7 @@ impl Ui {
                     Some(path.to_owned()),
                 );
                 if read_only {
-                    self.toast(
-                        "This file is from a newer version of Bloodline, so it is read-only",
-                    );
+                    self.toast("This file is from a newer version of Famille, so it is read-only");
                 } else if issues > 0 {
                     self.toast(&format!("Opened with {issues} problems in the file"));
                 }
@@ -1233,7 +1240,7 @@ impl Ui {
 
     /// Imports a Family Echo, GEDCOM or GEDZIP file as a new, unsaved tree.
     fn import(self: &Rc<Self>, path: &Path) {
-        match bloodline_core::import::from_path(path, &mut IdSource::Random, Timestamp::now()) {
+        match famille_core::import::from_path(path, &mut IdSource::Random, Timestamp::now()) {
             Ok(imported) => {
                 let people = imported.document.tree.people.len();
                 let warnings = imported.warnings.len();
@@ -1247,7 +1254,7 @@ impl Ui {
                         " ({warnings} things couldn't be imported exactly)"
                     ));
                 }
-                msg.push_str(". Save to keep it as a Bloodline file.");
+                msg.push_str(". Save to keep it as a Famille file.");
                 self.toast(&msg);
             }
             Err(e) => self.toast(&format!("Couldn't import {}: {e}", display_name(path))),
@@ -1259,12 +1266,14 @@ impl Ui {
         let f = gtk::FileFilter::new();
         if import {
             f.set_name(Some("Family Echo or GEDCOM (.txt, .ged, .gdz)"));
-            for ext in bloodline_core::import::EXTENSIONS {
+            for ext in famille_core::import::EXTENSIONS {
                 f.add_suffix(ext);
             }
         } else {
-            f.set_name(Some("Bloodline trees"));
-            f.add_suffix("bloodline");
+            f.set_name(Some("Famille trees"));
+            f.add_suffix(famille_core::EXTENSION);
+            // Trees saved before the app was renamed (Bloodline).
+            f.add_suffix(famille_core::OLD_EXTENSION);
         }
         filters.append(&f);
         let dialog = gtk::FileDialog::builder()
@@ -1318,7 +1327,7 @@ impl Ui {
             .unwrap_or_default();
         let dialog = gtk::FileDialog::builder()
             .title("Save Family Tree")
-            .initial_name(format!("{name}.bloodline"))
+            .initial_name(format!("{name}.famille"))
             .modal(true)
             .build();
         let ui = Rc::downgrade(self);
@@ -1327,7 +1336,7 @@ impl Ui {
                 && let Some(mut path) = file.path()
             {
                 if path.extension().is_none() {
-                    path.set_extension("bloodline");
+                    path.set_extension("famille");
                 }
                 if ui.write_to(&path)
                     && let Some(then) = then
@@ -1521,7 +1530,7 @@ impl Ui {
         self: &Rc<Self>,
         source: &Source,
         _base: Option<&Tree>,
-        theirs: bloodline_core::Document,
+        theirs: famille_core::Document,
         merged: Tree,
         then_save: bool,
     ) {
@@ -1698,17 +1707,12 @@ impl Ui {
     /// The current view's layout, as drawn on screen.
     fn current_layout(&self) -> Option<layout::Layout> {
         let st = self.state.borrow();
-        let (doc, focus) = (st.doc.as_ref()?, st.focus?);
-        let t = doc.editor.tree();
-        let g = t.settings.generations;
+        let t = st.doc.as_ref()?.editor.tree();
         let opts = LayoutOptions {
-            parents: g.parents,
-            children: g.children,
-            others: g.others,
             show_labels: st.show_labels,
             show_photos: st.show_photos,
         };
-        Some(layout::layout(t, focus, &opts))
+        Some(layout::layout(t, t.home()?, &st.folds, &opts))
     }
 
     fn print(self: &Rc<Self>) {
@@ -1756,7 +1760,7 @@ impl Ui {
             let layout = ui.current_layout();
             let result = ui
                 .with_document(|doc| -> Result<(), String> {
-                    use bloodline_core::gedcom::{Version, export};
+                    use famille_core::gedcom::{Version, export};
                     let write =
                         |bytes: Vec<u8>| std::fs::write(&path, bytes).map_err(|e| e.to_string());
                     match (kind, layout) {
@@ -1831,7 +1835,7 @@ impl Ui {
     /// For automated checks: saves a PNG of the window, then quits.
     pub fn screenshot_and_quit(self: &Rc<Self>, path: PathBuf) {
         let window = self.window.clone();
-        let delay = std::env::var("BLOODLINE_SCREENSHOT_DELAY")
+        let delay = std::env::var("FAMILLE_SCREENSHOT_DELAY")
             .ok()
             .and_then(|d| d.parse().ok())
             .unwrap_or(1200);
@@ -1901,10 +1905,9 @@ impl Ui {
                 "save" => self.save(None::<fn(&Rc<Ui>)>),
                 "dump" => {
                     // Print the focused person's name, for checking merges.
-                    let name = self.focus().and_then(|f| {
-                        self.with_tree(|t| t.person(f).map(|p| p.display_name()))
-                            .flatten()
-                    });
+                    let name = self
+                        .focus()
+                        .and_then(|f| self.with_tree(|t| describe::name(t, f)));
                     eprintln!("[dump] focus: {}", name.unwrap_or_default());
                 }
                 "new" => self.new_tree(),
@@ -1929,7 +1932,7 @@ impl Ui {
                 }
                 "photo" => {
                     if let (Some(id), Ok(bytes)) = (self.focus(), std::fs::read(arg))
-                        && let Ok(p) = bloodline_core::photo::prepare(&bytes)
+                        && let Ok(p) = famille_core::photo::prepare(&bytes)
                     {
                         self.state.borrow_mut().show_photos = true;
                         self.edit(true, |e| e.set_photo(id, p));
@@ -1981,10 +1984,27 @@ impl Ui {
                     .set_selected(arg.parse().unwrap_or(0)),
                 "surnamefirst" => self.display.surname_first.set_active(true),
                 "nicknames" => self.display.nicknames.set_active(true),
-                // Words labels from the focused person's point of view ("This Is Me").
-                "me" => {
+                // Makes the selected person the home person.
+                "home" => {
                     if let Some(id) = self.focus() {
-                        self.edit_settings(|s| s.me = Some(id));
+                        self.make_home(id);
+                    }
+                }
+                // Presses the first fold toggle on the selected person's box (`fold`), or on
+                // a family they are a parent in (`fold=children`).
+                "fold" => {
+                    let found = self.focus().and_then(|id| {
+                        let l = self.canvas.layout();
+                        l.toggles
+                            .iter()
+                            .find(|t| match &t.fold {
+                                layout::Fold::Children(ps) => arg == "children" && ps.contains(&id),
+                                layout::Fold::Parents(p) => arg != "children" && *p == id,
+                            })
+                            .cloned()
+                    });
+                    if let Some(t) = found {
+                        self.toggle_fold(t);
                     }
                 }
                 "undo" => self.undo_redo(true),
@@ -2000,8 +2020,8 @@ impl Ui {
                     let found = self
                         .with_tree(|t| {
                             t.living_people()
-                                .find(|(_, p)| p.display_name().to_lowercase().contains(&q))
                                 .map(|(id, _)| *id)
+                                .find(|id| describe::name(t, *id).to_lowercase().contains(&q))
                         })
                         .flatten();
                     if let Some(id) = found {

@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use bloodline_core::edit::{Clock, Editor, IdSource};
-use bloodline_core::model::{Gender, Id, ParentKind, PartnershipKind, Timestamp};
-use bloodline_core::relationship::Relations;
+use famille_core::edit::{Clock, Editor, IdSource};
+use famille_core::model::{Gender, Id, ParentKind, PartnershipKind, Timestamp};
+use famille_core::relationship::Relations;
 
 pub struct Family {
     pub e: Editor,

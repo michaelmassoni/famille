@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.famille+zip">
+    <comment>Famille family tree</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.famille"/>
+    <!-- The first zip entry is the stored "mimetype" file (docs/format.md). -->
+    <magic priority="70">
+      <match type="string" offset="30" value="mimetypeapplication/vnd.famille+zip"/>
+    </magic>
+    <icon name="io.github.michaelmassoni.Famille"/>
+  </mime-type>
+  <!-- Trees saved before the app was renamed from Bloodline: still opened with a double-click. -->
+  <mime-type type="application/vnd.bloodline+zip">
+    <comment>Famille family tree (Bloodline)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.bloodline"/>
+    <magic priority="70">
+      <match type="string" offset="30" value="mimetypeapplication/vnd.bloodline+zip"/>
+    </magic>
+    <icon name="io.github.michaelmassoni.Famille"/>
+  </mime-type>
+</mime-info>

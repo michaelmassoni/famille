@@ -1,4 +1,4 @@
-package io.github.michaelmassoni.bloodline
+package io.github.michaelmassoni.famille
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
@@ -47,32 +47,41 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.michaelmassoni.bloodline.core.BoxFill
-import io.github.michaelmassoni.bloodline.core.BoxRole
-import io.github.michaelmassoni.bloodline.core.PersonBox
-import io.github.michaelmassoni.bloodline.core.TreeLayout
-import io.github.michaelmassoni.bloodline.core.greyOut
-import io.github.michaelmassoni.bloodline.core.sizes
+import androidx.compose.ui.graphics.vector.PathParser
+import io.github.michaelmassoni.famille.core.BoxFill
+import io.github.michaelmassoni.famille.core.BoxRole
+import io.github.michaelmassoni.famille.core.FoldToggle
+import io.github.michaelmassoni.famille.core.PersonBox
+import io.github.michaelmassoni.famille.core.TreeLayout
+import io.github.michaelmassoni.famille.core.dovePath
+import io.github.michaelmassoni.famille.core.sizes
 import kotlinx.coroutines.launch
 
 /**
- * Draws a core [TreeLayout]. Layout units are drawn as dp at zoom 1. Drag to pan, pinch to zoom,
- * tap a box to focus that person. When the focus changes, the tapped person stays where they
- * were for a moment and then glides to the centre, so the change is easy to follow.
+ * Draws a core [TreeLayout]: the whole family around the home person, with fold toggles. Layout
+ * units are drawn as dp at zoom 1. Drag to pan, pinch to zoom, tap a box to select that person
+ * (the drawing stays put), tap a toggle to fold or open a branch. When the layout changes, the
+ * [anchor] person's box stays where it was on screen; a [centre] request glides someone into
+ * the middle.
  */
 @Composable
 fun TreeCanvas(
     layout: TreeLayout,
-    focus: String,
+    selected: String?,
+    anchor: String?,
+    centre: Centre?,
     photos: Map<String, ImageBitmap>,
     onSelect: (String) -> Unit,
+    onToggle: (FoldToggle) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val palette = if (isSystemInDarkTheme()) DarkPalette else LightPalette
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val texts = remember(layout, measurer) { measureTexts(layout, measurer) }
+    val toggleTexts = remember(layout, measurer) { measureToggles(layout, measurer) }
 
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     // Start a little smaller than desktop size: a phone shows more of the tree that way.
@@ -80,30 +89,38 @@ fun TreeCanvas(
     val minScale = 0.15f * density.density
     val maxScale = 4f * density.density
     val offset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    // Where the focus person's box sat on screen in the previous layout.
-    var previous by remember { mutableStateOf<Pair<TreeLayout, Float>?>(null) }
+    // The layout drawn before this one, to keep the anchor's box still.
+    var previous by remember { mutableStateOf<TreeLayout?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun target(b: PersonBox) = Offset(viewSize.width / 2f, viewSize.height / 2f) - Offset(
+        (b.x + b.width / 2).toFloat(),
+        (b.y + b.height / 2).toFloat(),
+    ) * scale
 
     LaunchedEffect(layout, viewSize) {
         if (viewSize == IntSize.Zero) return@LaunchedEffect
-        val box = layout.boxes.firstOrNull { it.person == focus && it.role == BoxRole.FOCUS }
-            ?: return@LaunchedEffect
-        val centre = Offset(viewSize.width / 2f, viewSize.height / 2f)
-        val target = centre - Offset(
-            (box.x + box.width / 2).toFloat(),
-            (box.y + box.height / 2).toFloat(),
-        ) * scale
-        val (old, oldScale) = previous ?: (null to scale)
-        val before = old?.boxes?.firstOrNull { it.person == focus && it.role != BoxRole.GHOST }
-        previous = layout to scale
-        if (before == null || old === layout) {
-            offset.snapTo(target)
+        val old = previous
+        previous = layout
+        if (old == null) {
+            // First drawing: the home person (or whoever is selected) in the middle.
+            val b = layout.boxes.firstOrNull { it.person == selected && it.role != BoxRole.GHOST }
+                ?: layout.boxes.firstOrNull { it.role == BoxRole.HOME }
+                ?: return@LaunchedEffect
+            offset.snapTo(target(b))
             return@LaunchedEffect
         }
-        // Keep the person under the finger, then move them to the centre.
-        val screen = offset.value + Offset(before.x.toFloat(), before.y.toFloat()) * oldScale
-        offset.snapTo(screen - Offset(box.x.toFloat(), box.y.toFloat()) * scale)
-        offset.animateTo(target, tween(durationMillis = 350))
+        val before = old.boxes.firstOrNull { it.person == anchor && it.role != BoxRole.GHOST }
+        val now = layout.boxes.firstOrNull { it.person == anchor && it.role != BoxRole.GHOST }
+        if (before != null && now != null && old !== layout) {
+            offset.snapTo(offset.value + Offset((before.x - now.x).toFloat(), (before.y - now.y).toFloat()) * scale)
+        }
+    }
+    LaunchedEffect(centre, viewSize) {
+        if (viewSize == IntSize.Zero || centre == null) return@LaunchedEffect
+        val b = layout.boxes.firstOrNull { it.person == centre.person && it.role != BoxRole.GHOST }
+            ?: return@LaunchedEffect
+        offset.animateTo(target(b), tween(durationMillis = 350))
     }
 
     Canvas(
@@ -117,12 +134,21 @@ fun TreeCanvas(
                     scope.launch {
                         offset.snapTo(centroid - (centroid - offset.value) * factor + pan)
                     }
-                    previous = previous?.first?.let { it to scale }
                 }
             }
             .pointerInput(layout) {
                 detectTapGestures { p ->
                     val world = (p - offset.value) / scale
+                    // Toggles are small: accept a finger-sized area around them.
+                    val slop = 14.dp.toPx() / scale
+                    val r = SIZES.toggleSize / 2 + slop
+                    val toggle = layout.toggles.firstOrNull { t ->
+                        kotlin.math.abs(world.x - t.x) <= r && kotlin.math.abs(world.y - t.y) <= r
+                    }
+                    if (toggle != null) {
+                        onToggle(toggle)
+                        return@detectTapGestures
+                    }
                     layout.boxes.lastOrNull { b ->
                         world.x >= b.x && world.x <= b.x + b.width &&
                             world.y >= b.y && world.y <= b.y + b.height
@@ -145,9 +171,14 @@ fun TreeCanvas(
                     (b.x + b.width).toFloat(), (b.y + b.height).toFloat(),
                 )
                 if (!r.overlaps(visible)) continue
+                val isSelected = b.person == selected && b.role != BoxRole.GHOST
                 translate(r.left, r.top) {
-                    drawBox(b, texts[i], palette, photos, layout.showPhotos)
+                    drawBox(b, texts[i], palette, photos, layout.showPhotos, isSelected)
                 }
+            }
+            for ((i, t) in layout.toggles.withIndex()) {
+                if (!visible.inflate(20f).contains(Offset(t.x.toFloat(), t.y.toFloat()))) continue
+                drawToggle(t, toggleTexts[i], palette)
             }
         }
     }
@@ -197,8 +228,7 @@ private fun boxFill(b: PersonBox, p: Palette): Color {
         BoxFill.Deceased -> 0x403d39u
         is BoxFill.Label -> f.rgb
     }
-    // Deceased people are greyed out, as the core says (layout.md).
-    return rgb(if (b.greyed) greyOut(fill) else fill)
+    return rgb(fill)
 }
 
 // ---- Drawing -----------------------------------------------------------------------------------
@@ -261,10 +291,13 @@ private fun measureTexts(layout: TreeLayout, m: TextMeasurer): List<BoxTexts> {
     }
     return layout.boxes.map { b ->
         val w = (b.width - 12).toInt()
+        // Names leave room for the dove in the corner (the core says how much).
+        val nw = b.textWidth.toInt()
         BoxTexts(
             lines = listOf(
-                measure(b.nameLines.getOrElse(0) { "" }, NAME_SIZE, true, false, w),
-                measure(b.nameLines.getOrElse(1) { "" }, NAME_SIZE, true, false, w),
+                // Unnamed people's lines say who they are ("Ann Smith’s mother"): a hint, in italics.
+                measure(b.nameLines.getOrElse(0) { "" }, NAME_SIZE, !b.unnamed, b.unnamed, nw),
+                measure(b.nameLines.getOrElse(1) { "" }, NAME_SIZE, !b.unnamed, b.unnamed, nw),
                 measure(b.years, SMALL_SIZE, false, false, w),
                 measure(b.label, SMALL_SIZE, false, true, w),
             ),
@@ -283,11 +316,17 @@ private fun DrawScope.drawBox(
     p: Palette,
     photos: Map<String, ImageBitmap>,
     showPhotos: Boolean,
+    selected: Boolean,
 ) {
     val w = b.width.toFloat()
     val h = b.height.toFloat()
     drawRoundRect(boxFill(b, p), size = Size(w, h), cornerRadius = CornerRadius(8f))
-    val (border, bw) = if (b.role == BoxRole.FOCUS) p.accent to 3f else p.border to 1f
+    // The selected box is outlined in the accent colour, the home person's more heavily.
+    val (border, bw) = when {
+        selected -> p.accent to 3f
+        b.role == BoxRole.HOME -> p.text to 2f
+        else -> p.border to 1f
+    }
     drawRoundRect(
         border,
         topLeft = Offset(bw / 2, bw / 2),
@@ -302,12 +341,61 @@ private fun DrawScope.drawBox(
         drawPhoto(b, p, photos, texts.initials)
         y += SIZES.photoSpace.toFloat()
     }
-    val colours = listOf(text, text, if (b.deceased) p.dim else text, p.dim)
+    val colours = listOf(text, text, text, p.dim)
     val sizes = listOf(NAME_SIZE, NAME_SIZE, SMALL_SIZE, SMALL_SIZE)
     for (i in 0 until 4) {
-        texts.lines[i]?.let { drawText(it, colours[i], topLeft = Offset(6f, y)) }
+        texts.lines[i]?.let { drawText(it, colours[i], topLeft = Offset((w - it.size.width) / 2, y)) }
         y += sizes[i] + 5f
     }
+    // Deceased people get a dove: in the corner, or as a badge on the photo (layout.md).
+    b.dove?.let { d ->
+        val size = SIZES.doveSize.toFloat()
+        val x = (d.x - b.x).toFloat()
+        val top = (d.y - b.y).toFloat()
+        if (d.badge) {
+            val c = Offset(x + size / 2, top + size / 2)
+            drawCircle(boxFill(b, p), radius = size / 2 + 3, center = c)
+            drawCircle(p.border, radius = size / 2 + 3, center = c, style = Stroke(1f))
+        }
+        translate(x, top) {
+            withTransform({ scale(size / 24f, size / 24f, pivot = Offset.Zero) }) {
+                drawPath(DOVE, p.dim)
+            }
+        }
+    }
+}
+
+/** The core's dove, in a 24 × 24 square. */
+private val DOVE: Path = PathParser().parsePathString(dovePath()).toPath()
+
+/** Each toggle's text, measured once per layout. */
+private fun measureToggles(layout: TreeLayout, m: TextMeasurer): List<TextLayoutResult> =
+    layout.toggles.map { t ->
+        m.measure(
+            t.text,
+            TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            softWrap = false,
+            density = UNIT,
+        )
+    }
+
+/**
+ * A fold toggle: a pill `toggleSize` high (wider for "+12"), outlined when open, filled with
+ * the accent colour when folded so hidden branches stand out.
+ */
+private fun DrawScope.drawToggle(t: FoldToggle, text: TextLayoutResult, p: Palette) {
+    val h = SIZES.toggleSize.toFloat()
+    val w = maxOf(h, text.size.width + 8f)
+    val topLeft = Offset(t.x.toFloat() - w / 2, t.y.toFloat() - h / 2)
+    val radius = CornerRadius(h / 2)
+    drawRoundRect(if (t.open) p.background else p.accent, topLeft, Size(w, h), radius)
+    drawRoundRect(if (t.open) p.line else p.accent, topLeft, Size(w, h), radius, style = Stroke(1f))
+    drawText(
+        text,
+        if (t.open) p.text else Color.White,
+        topLeft = Offset(t.x.toFloat() - text.size.width / 2f, t.y.toFloat() - text.size.height / 2f),
+    )
 }
 
 /** The round photo at the top of a box, or the person's initials when there is none. */

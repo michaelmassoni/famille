@@ -177,10 +177,10 @@ pub fn export(document: &Document, version: Version) -> String {
     };
     head.children.push(gedc);
     head.children.push(with(
-        node("SOUR", "BLOODLINE"),
+        node("SOUR", "FAMILLE"),
         vec![
             node("VERS", env!("CARGO_PKG_VERSION")),
-            node("NAME", "Bloodline"),
+            node("NAME", "Famille"),
         ],
     ));
     if version == Version::V551 {
@@ -195,7 +195,7 @@ pub fn export(document: &Document, version: Version) -> String {
     }
     records.push(head);
     if version == Version::V551 {
-        let mut subm = with(node("SUBM", ""), vec![node("NAME", "Bloodline user")]);
+        let mut subm = with(node("SUBM", ""), vec![node("NAME", "Famille user")]);
         subm.xref = Some("U1".into());
         records.push(subm);
     }
