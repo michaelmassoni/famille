@@ -1,7 +1,7 @@
 //! Builds a large random tree and times layout with and without labels:
 //! `cargo run --release -p bloodline-core --example bench_generated -- 5000`
 use bloodline_core::edit::{Clock, Editor, IdSource, Relative};
-use bloodline_core::layout::{LayoutOptions, layout};
+use bloodline_core::layout::{Folds, LayoutOptions, layout};
 use bloodline_core::model::{Gender, Timestamp};
 use std::time::Instant;
 struct Lcg(u64);
@@ -61,7 +61,7 @@ fn main() {
         let mut worst = 0.0f64;
         for &p in people.iter().step_by(people.len() / 30) {
             let s = Instant::now();
-            let _ = layout(tree, p, &opts);
+            let _ = layout(tree, p, &Folds::default(), &opts);
             worst = worst.max(s.elapsed().as_secs_f64() * 1000.0);
         }
         println!(

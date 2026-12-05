@@ -47,21 +47,15 @@ enum Command {
         #[arg(long)]
         v551: bool,
     },
-    /// Draw the tree around one person as an SVG file.
+    /// Draw the whole family around one person as an SVG file.
     RenderSvg {
         file: PathBuf,
-        /// Who to centre on: a name, a Family Echo id or a Bloodline id (default: the tree's
-        /// starting person).
-        #[arg(short, long)]
+        /// Who to draw it around: a name, a Family Echo id or a Bloodline id (default: the
+        /// tree's home person).
+        #[arg(long = "home", short = 'H', alias = "focus")]
         focus: Option<String>,
         #[arg(short, long, default_value = "tree.svg")]
         output: PathBuf,
-        #[arg(long, default_value_t = 3)]
-        parents: u8,
-        #[arg(long, default_value_t = 3)]
-        children: u8,
-        #[arg(long, default_value_t = 1)]
-        others: u8,
         /// Show relationship labels under each name.
         #[arg(short, long)]
         labels: bool,
@@ -120,9 +114,6 @@ fn main() -> Result<()> {
             file,
             focus,
             output,
-            parents,
-            children,
-            others,
             labels,
             photos,
         } => {
@@ -130,13 +121,10 @@ fn main() -> Result<()> {
             let tree = &opened.document.tree;
             let focus = find_person(tree, focus.as_deref())?;
             let opts = LayoutOptions {
-                parents,
-                children,
-                others,
                 show_labels: labels,
                 show_photos: photos,
             };
-            let l = layout::layout(tree, focus, &opts);
+            let l = layout::layout(tree, focus, &layout::Folds::default(), &opts);
             fs::write(&output, svg::render(&l, Some(&opened.document)))?;
             println!(
                 "Drew {} boxes around {} into {}",
@@ -253,8 +241,8 @@ fn info(path: &Path, list_people: bool) -> Result<()> {
             .filter(|f| live(f.meta.deleted))
             .count()
     );
-    if let Some(focus) = tree.settings.default_focus.and_then(|id| tree.person(id)) {
-        println!("starts on:    {}", focus.display_name());
+    if let Some(home) = tree.home().and_then(|id| tree.person(id)) {
+        println!("home person:  {}", home.display_name());
     }
     if list_people {
         let mut people: Vec<_> = tree.living_people().collect();
@@ -277,12 +265,7 @@ fn info(path: &Path, list_people: bool) -> Result<()> {
 /// Finds a person by Bloodline id, Family Echo id or (part of) their name.
 fn find_person(tree: &Tree, query: Option<&str>) -> Result<Id> {
     let Some(q) = query else {
-        return tree
-            .settings
-            .default_focus
-            .filter(|id| tree.person(*id).is_some())
-            .or_else(|| tree.living_people().next().map(|(id, _)| *id))
-            .context("the tree has no people");
+        return tree.home().context("the tree has no people");
     };
     if let Ok(id) = q.parse::<Id>()
         && tree.person(id).is_some()

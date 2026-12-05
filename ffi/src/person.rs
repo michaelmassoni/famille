@@ -239,13 +239,29 @@ pub struct CustomValue {
 }
 
 /// Everything the person screen shows.
+/// A close relative in the read-only view: "Mother", "Married · former", "Son".
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FamilyMember {
+    pub role: String,
+    pub person: String,
+    pub name: String,
+}
+
+/// One line of the read-only details: "Born" "14 July 1968, Leeds", under "Life".
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FactInfo {
+    pub section: String,
+    pub label: String,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PersonDetails {
     pub id: String,
     pub name: String,
     /// No name of their own: [`Self::name`] says who they are ("Ann Smith’s mother").
     pub unnamed: bool,
-    /// "Your father · 1930–2005".
+    /// "Father · 1930–2005".
     pub subtitle: String,
     pub initials: String,
     /// The photo's media id.
@@ -258,8 +274,12 @@ pub struct PersonDetails {
     pub colour: u32,
     /// Whether a colour label shows on the tree (only when boxes are coloured by label).
     pub colour_shown: bool,
-    pub is_start: bool,
-    pub is_me: bool,
+    /// Whether they are the home person (`format.md`).
+    pub is_home: bool,
+    /// What is known about them, for the read-only view: only fields with a value.
+    pub facts: Vec<FactInfo>,
+    /// Parents, partners and children, for the read-only view.
+    pub family: Vec<FamilyMember>,
     /// The Add buttons that apply.
     pub can_add: Vec<NewRelative>,
     pub can_add_existing_parent: bool,
@@ -274,7 +294,7 @@ pub struct PersonDetails {
 pub struct ListedPerson {
     pub id: String,
     pub name: String,
-    /// "Your aunt · b. 1957".
+    /// "Aunt · b. 1957".
     pub detail: String,
 }
 
@@ -427,8 +447,23 @@ fn details(tree: &Tree, id: Id) -> PersonDetails {
             .collect(),
         colour: colour as u32,
         colour_shown: tree.settings.colour_by == bloodline_core::model::ColourBy::Colour,
-        is_start: tree.settings.default_focus == Some(id),
-        is_me: tree.settings.me == Some(id),
+        is_home: tree.home() == Some(id),
+        facts: describe::facts(tree, id)
+            .into_iter()
+            .map(|f| FactInfo {
+                section: f.section.to_owned(),
+                label: f.label,
+                value: f.value,
+            })
+            .collect(),
+        family: describe::family(tree, id)
+            .into_iter()
+            .map(|(role, p)| FamilyMember {
+                role,
+                person: p.to_string(),
+                name: describe::name_with(&index, p),
+            })
+            .collect(),
         can_add: NEW_RELATIVES
             .into_iter()
             .filter(|r| edit::can_add(tree, id, r.relative().0))
@@ -624,14 +659,10 @@ impl Session {
         st.editor.delete_person(id).map_err(edit_error)
     }
 
-    /// Makes `person` the one the tree opens on.
-    pub fn set_start_person(&self, person: String) -> Result<(), BloodlineError> {
-        self.update_settings(&person, |s, id| s.default_focus = Some(id))
-    }
-
-    /// Makes `person` "me": relationships are worded from their point of view.
-    pub fn set_me(&self, person: String) -> Result<(), BloodlineError> {
-        self.update_settings(&person, |s, id| s.me = Some(id))
+    /// Makes `person` the home person: the tree is drawn around them and labels are worded
+    /// from their point of view.
+    pub fn set_home(&self, person: String) -> Result<(), BloodlineError> {
+        self.update_settings(&person, |s, id| s.set_home(id))
     }
 
     pub fn move_in_birth_order(&self, person: String, earlier: bool) -> Result<(), BloodlineError> {
@@ -819,7 +850,7 @@ mod tests {
     fn edits_a_new_tree() {
         let s = Session::create(" Hale Family ".into(), None);
         assert_eq!(s.tree_name(), "Hale Family");
-        let me = s.start_person().unwrap();
+        let me = s.home_person().unwrap();
         s.set_text(me.clone(), TextField::Given, " Jane ".into())
             .unwrap();
         s.set_text(me.clone(), TextField::Surname, "Hale".into())
@@ -840,7 +871,12 @@ mod tests {
         assert_eq!(text(&d, TextField::Given), "Jane");
         assert_eq!(text(&d, TextField::BirthDate), "5 May 1990");
         assert_eq!(text(&d, TextField::DeathDate), "one winter");
-        assert!(d.deceased && d.is_me && d.is_start);
+        assert!(d.deceased && d.is_home && d.family.is_empty());
+        assert!(
+            d.facts
+                .iter()
+                .any(|f| f.label == "Born" && f.value == "5 May 1990")
+        );
         assert_eq!(choices().genders[d.gender as usize], "Female");
         assert_eq!(d.can_add.len(), 6, "no siblings without parents");
         s.set_deceased(me.clone(), false).unwrap();
@@ -851,7 +887,7 @@ mod tests {
         let dad = s.add_relative(me.clone(), NewRelative::Father).unwrap();
         let d = s.details(dad.clone()).unwrap();
         assert_eq!(text(&d, TextField::Surname), "Hale");
-        assert_eq!(d.subtitle, "Your father");
+        assert_eq!(d.subtitle, "Father");
         let me_details = s.details(me.clone()).unwrap();
         assert!(me_details.can_add.contains(&NewRelative::Sister));
         assert_eq!(me_details.parent_sets[0].parents[0].role, "Father");
@@ -865,7 +901,7 @@ mod tests {
     #[test]
     fn partners_parents_and_settings() {
         let s = Session::create("T".into(), None);
-        let me = s.start_person().unwrap();
+        let me = s.home_person().unwrap();
         let friend = s.add_relative(me.clone(), NewRelative::ExPartner).unwrap();
         let d = s.details(me.clone()).unwrap();
         let p = &d.partners[0];
@@ -911,9 +947,9 @@ mod tests {
 
         s.remove_partnership(p.partnership).unwrap();
         assert!(s.details(me.clone()).unwrap().partners.is_empty());
-        s.set_start_person(friend.clone()).unwrap();
-        s.set_me(friend.clone()).unwrap();
-        assert_eq!(s.start_person(), Some(friend.clone()));
+        s.set_home(friend.clone()).unwrap();
+        assert_eq!(s.home_person(), Some(friend.clone()));
+        assert!(s.details(friend.clone()).unwrap().is_home);
         s.set_colour(friend.clone(), 2).unwrap();
         assert_eq!(s.details(friend.clone()).unwrap().colour, 2);
         s.delete_person(friend.clone()).unwrap();

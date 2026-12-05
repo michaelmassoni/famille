@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use bloodline_core::layout::{Layout, PHOTO_SIZE, PHOTO_SPACE, PersonBox, Role};
+use bloodline_core::layout::{
+    DOVE, DOVE_SIZE, Layout, PHOTO_SIZE, PHOTO_SPACE, PathOp, PersonBox, Role,
+};
 use bloodline_core::{Document, Id};
 use gtk::prelude::*;
 use gtk::{gdk, glib, pango};
@@ -23,7 +25,7 @@ fn rgb(hex: u32) -> Rgb {
 }
 
 fn fill_of(b: &PersonBox) -> Rgb {
-    rgb(b.shade(b.fill.light_rgb()))
+    rgb(b.fill.light_rgb())
 }
 
 /// Decodes the profile photos a layout shows into cairo surfaces.
@@ -143,7 +145,7 @@ pub fn draw(cr: &cairo::Context, layout: &Layout, photos: &HashMap<Id, cairo::Im
         rounded(cr, b.x, b.y, b.width, b.height, 8.0);
         set(fill_of(b));
         let _ = cr.fill_preserve();
-        let (border, bw) = if b.role == Role::Focus {
+        let (border, bw) = if b.role == Role::Home {
             (0x222222, 3.0)
         } else {
             (0x888888, 1.0)
@@ -199,24 +201,66 @@ pub fn draw(cr: &cairo::Context, layout: &Layout, photos: &HashMap<Id, cairo::Im
                 13.5,
                 dark_text,
             ),
-            (
-                &b.years,
-                font(11.5, false, false),
-                11.5,
-                if b.deceased { dim } else { dark_text },
-            ),
+            (&b.years, font(11.5, false, false), 11.5, dark_text),
             (&b.label, font(11.5, false, true), 11.5, dim),
         ] {
             if !t.is_empty() {
-                text(t, &f, b.x + 6.0, ty, b.width - 12.0, colour);
+                let width = if std::ptr::eq(t, &b.names[0]) || std::ptr::eq(t, &b.names[1]) {
+                    b.text_width(layout.show_photos)
+                } else {
+                    b.width - 12.0
+                };
+                text(t, &f, b.x + (b.width - width) / 2.0, ty, width, colour);
             }
             ty += size + 5.0;
+        }
+        // Deceased people get a dove (`layout.md`).
+        if let Some((dx, dy, badge)) = b.dove(layout.show_photos) {
+            if badge {
+                let r = DOVE_SIZE / 2.0 + 3.0;
+                cr.arc(
+                    dx + DOVE_SIZE / 2.0,
+                    dy + DOVE_SIZE / 2.0,
+                    r,
+                    0.0,
+                    std::f64::consts::TAU,
+                );
+                set(fill_of(b));
+                let _ = cr.fill_preserve();
+                set(rgb(0x888888));
+                cr.set_line_width(1.0);
+                let _ = cr.stroke();
+            }
+            dove(cr, dx, dy, DOVE_SIZE);
+            set(dim);
+            let _ = cr.fill();
         }
         if b.role == Role::Ghost {
             let _ = cr.pop_group_to_source();
             let _ = cr.paint_with_alpha(0.5);
         }
         cr.restore().ok();
+    }
+}
+
+/// Adds the core's dove to the path, scaled to `size` at (`x`, `y`).
+fn dove(cr: &cairo::Context, x: f64, y: f64, size: f64) {
+    let k = size / 24.0;
+    cr.new_path();
+    for op in DOVE {
+        match *op {
+            PathOp::Move(a, b) => cr.move_to(x + a * k, y + b * k),
+            PathOp::Line(a, b) => cr.line_to(x + a * k, y + b * k),
+            PathOp::Cubic(a, b, c, d, e, f) => cr.curve_to(
+                x + a * k,
+                y + b * k,
+                x + c * k,
+                y + d * k,
+                x + e * k,
+                y + f * k,
+            ),
+            PathOp::Close => cr.close_path(),
+        }
     }
 }
 

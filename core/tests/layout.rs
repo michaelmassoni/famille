@@ -7,19 +7,19 @@ use std::collections::BTreeMap;
 
 use bloodline_core::edit::{Clock, Editor, IdSource, Relative};
 use bloodline_core::layout::{
-    BOX_WIDTH, Fill, Layout, LayoutOptions, LineKind, PARTNER_GAP, PersonBox, Role, SIBLING_GAP,
-    box_names, fill, grey_out, layout,
+    BOX_WIDTH, DOVE_SIZE, Fill, Fold, Folds, Layout, LayoutOptions, LineKind, PARTNER_GAP,
+    PersonBox, Role, SIBLING_GAP, Toggle, box_names, dove_svg, fill, layout, reveal,
 };
 use bloodline_core::model::{
     ColourBy, Gender, Id, NameSettings, NameShow, ParentKind, Person, Timestamp,
 };
 use common::fixture;
 
-fn check_properties(l: &Layout, focus: Id) {
+fn check_properties(l: &Layout, home: Id) {
     assert!(
         l.boxes
             .iter()
-            .any(|b| b.person == focus && b.role == Role::Focus)
+            .any(|b| b.person == home && b.role == Role::Home)
     );
     let mut seen = BTreeMap::new();
     for b in &l.boxes {
@@ -73,17 +73,25 @@ fn find(l: &Layout, id: Id) -> &PersonBox {
     l.box_of(id).unwrap_or_else(|| panic!("{id} not in layout"))
 }
 
+fn toggle(l: &Layout, fold: &Fold) -> Toggle {
+    l.toggles
+        .iter()
+        .find(|t| &t.fold == fold)
+        .cloned()
+        .unwrap_or_else(|| panic!("no toggle for {fold:?}"))
+}
+
+const LABELS: LayoutOptions = LayoutOptions {
+    show_labels: true,
+    show_photos: false,
+};
+
 #[test]
 fn fixture_from_me() {
     let f = fixture();
     let tree = f.e.tree();
     let me = f.id("Me");
-    let opts = LayoutOptions {
-        show_labels: true,
-        show_photos: false,
-        ..LayoutOptions::default()
-    };
-    let l = layout(tree, me, &opts);
+    let l = layout(tree, me, &Folds::default(), &LABELS);
     check_properties(&l, me);
 
     let b = |n: &str| find(&l, f.id(n));
@@ -96,75 +104,124 @@ fn fixture_from_me() {
     // My husband sits right beside me.
     assert_eq!(b("Hugo").y, b("Me").y);
     assert!((b("Hugo").x - (b("Me").x + BOX_WIDTH + PARTNER_GAP)).abs() < 0.001);
-    // Children below, grandchildren further down.
-    assert!(b("Kim").y > b("Me").y && b("Gabe").y > b("Kim").y);
-    // Grandparents two rows up; the paternal ones on the left.
+    // Children below, grandchildren further down, and everyone below them: the whole family.
+    assert!(b("Kim").y > b("Me").y && b("Gabe").y > b("Kim").y && b("Gia").y > b("Gabe").y);
+    // Grandparents two rows up, great-grandparents three; the paternal ones on the left.
     assert!(b("Al").y < b("Don").y);
     assert!(b("Gus").y < b("Al").y);
-    // Aunt Ann sits on the father's (left) side.
+    // Aunt Ann sits on the father's (left) side, with her descendants (no generation limit).
     assert!(b("Ann").x < b("Don").x);
-    // Labels are filled in.
+    assert!(b("Cody").y > b("Cara").y);
+    // Hugo's other family (step-son Stan) is drawn beside him, outwards.
+    assert!(b("Xena").x > b("Hugo").x && b("Stan").y > b("Hugo").y);
+    // Labels are from the home person.
     assert_eq!(b("Ann").label, "aunt");
-    assert_eq!(b("Me").label, "you");
-    // A step child gets a dashed line from the step set when both ends are drawn? Fay is a
-    // foster child with Me as only parent: she hangs under me.
+    assert_eq!(b("Me").label, "home");
+    // Fay is a foster child with Me as only parent: she hangs under me.
     assert!(b("Fay").y > b("Me").y);
-}
-
-#[test]
-fn generation_limits() {
-    let f = fixture();
-    let me = f.id("Me");
-    let opts = LayoutOptions {
-        parents: 1,
-        children: 1,
-        others: 0,
-        show_labels: false,
-        show_photos: false,
-    };
-    let l = layout(f.e.tree(), me, &opts);
-    check_properties(&l, me);
-    assert!(l.box_of(f.id("Don")).is_some());
+    // Married-in families start folded: Hugo's mother Pat isn't drawn, Hugo has a ↑ toggle.
+    assert!(l.box_of(f.id("Pat")).is_none());
+    let up = toggle(&l, &Fold::Parents(f.id("Hugo")));
+    assert!(!up.open && up.text() == "↑");
+    assert!((up.x - (b("Hugo").x + BOX_WIDTH / 2.0)).abs() < 0.001 && up.y < b("Hugo").y);
+    // The home person's own parents are open, with a "−" on the line into the top of the box.
+    let mine = toggle(&l, &Fold::Parents(me));
+    assert!(mine.open && mine.text() == "−");
+    // Every family drawn downwards has a children toggle under its parents.
+    let kids = toggle(&l, &Fold::children(&[me, f.id("Hugo")]));
+    assert!(kids.open && kids.y > b("Me").y + b("Me").height);
+    assert!(kids.y < b("Kim").y);
+    // ... but not the families on my line, which fold from the child instead.
     assert!(
-        l.box_of(f.id("Al")).is_none(),
-        "grandparents beyond the limit"
-    );
-    assert!(l.box_of(f.id("Kim")).is_some());
-    assert!(
-        l.box_of(f.id("Gabe")).is_none(),
-        "grandchildren beyond the limit"
-    );
-    assert!(
-        l.box_of(f.id("Sue")).is_none(),
-        "no siblings with others = 0"
+        !l.toggles
+            .iter()
+            .any(|t| t.fold == Fold::children(&[f.id("Don"), f.id("Mary")]))
     );
 }
 
 #[test]
-fn every_focus_in_the_fixture() {
+fn folds_hide_and_show_branches() {
     let f = fixture();
     let tree = f.e.tree();
-    for opts in [
+    let me = f.id("Me");
+    let mut folds = Folds::default();
+    folds.set(Fold::children(&[f.id("Hugo"), me]), false);
+    folds.set(Fold::Parents(f.id("Don")), false);
+    folds.set(Fold::Parents(f.id("Hugo")), true);
+    let l = layout(tree, me, &folds, &LayoutOptions::default());
+    check_properties(&l, me);
+    // My children with Hugo, and theirs, are folded away; the toggle counts the children.
+    for gone in ["Kim", "Gabe", "Gia", "Al", "Ann", "Gus", "Cara"] {
+        assert!(l.box_of(f.id(gone)).is_none(), "{gone} is folded away");
+    }
+    let kids = toggle(&l, &Fold::children(&[me, f.id("Hugo")]));
+    assert_eq!(
+        (kids.open, kids.count, kids.text().as_str()),
+        (false, 2, "+2")
+    );
+    // Don's parents and siblings are folded, mine aren't.
+    assert!(l.box_of(f.id("Don")).is_some() && l.box_of(f.id("Sue")).is_some());
+    // Hugo's mother is open now, with his siblings beside him (outwards, right) and her own
+    // parents folded.
+    let b = |n: &str| find(&l, f.id(n));
+    assert!(b("Pat").y < b("Hugo").y);
+    assert!(b("Bert").y == b("Hugo").y && b("Bert").x > b("Hugo").x);
+    assert!(l.box_of(f.id("Pam")).is_none());
+    assert!(!toggle(&l, &Fold::Parents(f.id("Pat"))).open);
+
+    // Folds survive being stored as strings.
+    let again = Folds::from_strings(folds.to_strings());
+    assert_eq!(again, folds);
+    assert!(
+        Folds::from_strings(["?nonsense", "+x:1", "-c:", "+p:not-a-uuid"]).is_empty(),
+        "unreadable folds are skipped"
+    );
+}
+
+#[test]
+fn reveal_opens_the_way_to_someone() {
+    let f = fixture();
+    let tree = f.e.tree();
+    let me = f.id("Me");
+    let mut folds = Folds::default();
+    folds.set(Fold::children(&[f.id("Hugo"), me]), false);
+    // Pia is Hugo's mother's half-sister: through Hugo's and Pat's parents, then Pam's children.
+    for who in ["Gia", "Pia", "Bert"] {
+        assert!(reveal(tree, me, &mut folds, f.id(who)), "{who}");
+        let l = layout(tree, me, &folds, &LayoutOptions::default());
+        check_properties(&l, me);
+        assert!(l.box_of(f.id(who)).is_some(), "{who} revealed");
+    }
+    // Partners' partners are drawn too, so Val (Xena's partner Yuri's son) needs nothing opened.
+    assert!(reveal(tree, me, &mut folds, f.id("Val")));
+    // Gail is only my godmother, a second parent set, which the drawing doesn't follow: the
+    // app offers to make her the home person instead.
+    let before = folds.clone();
+    assert!(!reveal(tree, me, &mut folds, f.id("Gail")));
+    assert_eq!(folds, before);
+}
+
+#[test]
+fn every_home_in_the_fixture() {
+    let f = fixture();
+    let tree = f.e.tree();
+    let all = [
         LayoutOptions::default(),
+        LABELS,
         LayoutOptions {
-            parents: 5,
-            children: 5,
-            others: 3,
             show_labels: true,
             show_photos: true,
         },
-        LayoutOptions {
-            parents: 0,
-            children: 0,
-            others: 0,
-            show_labels: false,
-            show_photos: false,
-        },
-    ] {
+    ];
+    for opts in all {
         for (&id, _) in tree.living_people() {
-            let l = layout(tree, id, &opts);
+            let l = layout(tree, id, &Folds::default(), &opts);
             check_properties(&l, id);
-            assert_eq!(l, layout(tree, id, &opts), "deterministic");
+            assert_eq!(
+                l,
+                layout(tree, id, &Folds::default(), &opts),
+                "deterministic"
+            );
         }
     }
 }
@@ -230,41 +287,59 @@ fn random_tree(seed: u64, steps: usize) -> (Editor, Vec<Id>) {
     (e, people)
 }
 
-#[test]
-fn random_trees_hold_the_properties() {
-    for seed in 1..=40 {
-        let (e, people) = random_tree(seed, 60);
-        let tree = e.tree();
-        for (i, &focus) in people.iter().enumerate().step_by(7) {
-            let opts = LayoutOptions {
-                parents: 1 + (i % 4) as u8,
-                children: 1 + (i % 3) as u8,
-                others: (i % 3) as u8,
-                show_labels: i % 2 == 0,
-                show_photos: false,
-            };
-            let l = layout(tree, focus, &opts);
-            check_properties(&l, focus);
-            assert_eq!(l, layout(tree, focus, &opts), "seed {seed}: deterministic");
+/// Flips some of the layout's toggles, chosen by `rng`.
+fn random_folds(rng: &mut Lcg, l: &Layout, folds: &mut Folds) {
+    for t in &l.toggles {
+        if rng.next(4) == 0 {
+            folds.set(t.fold.clone(), !t.open);
         }
     }
 }
 
 #[test]
-fn labels_stay_relative_to_me() {
+fn random_trees_hold_the_properties() {
+    let mut rng = Lcg(7);
+    for seed in 1..=40 {
+        let (e, people) = random_tree(seed, 60);
+        let tree = e.tree();
+        for (i, &home) in people.iter().enumerate().step_by(7) {
+            let opts = LayoutOptions {
+                show_labels: i % 2 == 0,
+                show_photos: false,
+            };
+            let mut folds = Folds::default();
+            for round in 0..3 {
+                let l = layout(tree, home, &folds, &opts);
+                check_properties(&l, home);
+                // An open married-in family can push a couple apart (`layout.md`), so only
+                // the default folds promise this.
+                if round == 0 {
+                    check_parent_couples(&l, tree);
+                }
+                assert_eq!(
+                    l,
+                    layout(tree, home, &folds, &opts),
+                    "seed {seed}: deterministic"
+                );
+                random_folds(&mut rng, &l, &mut folds);
+            }
+            // Anyone folded away can be revealed, or the app offers them as the home person.
+            let target = people[rng.next(people.len())];
+            if reveal(tree, home, &mut folds, target) {
+                let l = layout(tree, home, &folds, &opts);
+                assert!(l.box_of(target).is_some(), "seed {seed}: revealed");
+            }
+        }
+    }
+}
+
+#[test]
+fn labels_are_from_the_home_person() {
     let f = fixture();
-    let l = layout(
-        f.e.tree(),
-        f.id("Al"),
-        &LayoutOptions {
-            show_labels: true,
-            show_photos: false,
-            ..LayoutOptions::default()
-        },
-    );
-    assert_eq!(find(&l, f.id("Al")).label, "grandfather");
-    assert_eq!(find(&l, f.id("Me")).label, "you");
-    assert_eq!(find(&l, f.id("Don")).label, "father");
+    let l = layout(f.e.tree(), f.id("Al"), &Folds::default(), &LABELS);
+    assert_eq!(find(&l, f.id("Al")).label, "home");
+    assert_eq!(find(&l, f.id("Me")).label, "granddaughter");
+    assert_eq!(find(&l, f.id("Don")).label, "son");
 }
 
 /// Nobody is drawn between two partners who are someone's parents in the view, so the line to
@@ -298,26 +373,11 @@ fn check_parent_couples(l: &Layout, tree: &bloodline_core::Tree) {
 fn nobody_between_parent_couples() {
     let f = fixture();
     let tree = f.e.tree();
-    for others in 0..=3 {
-        let opts = LayoutOptions {
-            others,
-            parents: 4,
-            ..LayoutOptions::default()
-        };
-        for (&id, _) in tree.living_people() {
-            check_parent_couples(&layout(tree, id, &opts), tree);
-        }
-    }
-    for seed in 1..=40 {
-        let (e, people) = random_tree(seed, 60);
-        for (i, &focus) in people.iter().enumerate().step_by(5) {
-            let opts = LayoutOptions {
-                parents: 3,
-                others: (i % 3) as u8,
-                ..LayoutOptions::default()
-            };
-            check_parent_couples(&layout(e.tree(), focus, &opts), e.tree());
-        }
+    for (&id, _) in tree.living_people() {
+        check_parent_couples(
+            &layout(tree, id, &Folds::default(), &LayoutOptions::default()),
+            tree,
+        );
     }
 }
 
@@ -426,7 +486,12 @@ fn layout_uses_the_tree_settings() {
     s.names.given_first = false;
     s.colour_by = ColourBy::None;
     f.e.update_settings(s).unwrap();
-    let l = layout(f.e.tree(), focus, &LayoutOptions::default());
+    let l = layout(
+        f.e.tree(),
+        focus,
+        &Folds::default(),
+        &LayoutOptions::default(),
+    );
     // Fixture people have only given names, so the surname line on top is empty.
     assert_eq!(find(&l, focus).names, ["", "Ann"]);
     assert!(l.boxes.iter().all(|b| b.fill == Fill::Plain));
@@ -445,7 +510,7 @@ fn parents_sit_a_partner_gap_apart_over_their_child() {
     let mum = e
         .add_relative(me, Relative::Parent, Some(Gender::Female))
         .unwrap();
-    let l = layout(e.tree(), me, &LayoutOptions::default());
+    let l = layout(e.tree(), me, &Folds::default(), &LayoutOptions::default());
     let (d, m, c) = (find(&l, dad), find(&l, mum), find(&l, me));
     assert_eq!(m.x - (d.x + d.width), PARTNER_GAP);
     let drop = (d.x + d.width + m.x) / 2.0;
@@ -453,24 +518,36 @@ fn parents_sit_a_partner_gap_apart_over_their_child() {
 }
 
 #[test]
-fn deceased_boxes_are_greyed() {
-    // Grey of the same lightness, keeping a fifth of the colour.
-    assert_eq!(grey_out(0x808080), 0x808080);
-    assert_eq!(grey_out(0xff0000), 0x703d3d);
-    assert_eq!(grey_out(0xdfeaf8), 0xe6e9eb);
+fn deceased_people_get_a_dove() {
     let mut f = fixture();
     let ann = f.ids["Ann"];
     let mut p = f.e.tree().people[&ann].clone();
     p.deceased = true;
     f.e.update_person(ann, p).unwrap();
-    let l = layout(f.e.tree(), ann, &LayoutOptions::default());
-    assert!(find(&l, ann).greyed());
-    assert!(l.boxes.iter().all(|b| b.greyed() == b.deceased));
-    let mut s = f.e.tree().settings.clone();
-    s.colour_by = ColourBy::Living;
-    f.e.update_settings(s).unwrap();
-    let l = layout(f.e.tree(), ann, &LayoutOptions::default());
-    assert!(!find(&l, ann).greyed(), "the deceased fill is grey already");
+    let l = layout(
+        f.e.tree(),
+        ann,
+        &Folds::default(),
+        &LayoutOptions::default(),
+    );
+    let b = find(&l, ann);
+    // The colour stays; the dove sits in the top right corner and the names make room for it.
+    assert_eq!(b.fill, Fill::Female);
+    let (x, y, badge) = b.dove(false).unwrap();
+    assert!(!badge);
+    assert!(
+        (x + DOVE_SIZE - (b.x + b.width - 6.0)).abs() < 0.001 && (y - (b.y + 6.0)).abs() < 0.001
+    );
+    assert!(b.text_width(false) < b.width - 12.0);
+    // With photos it is a badge on the photo, and the names get the full width.
+    let (_, _, badge) = b.dove(true).unwrap();
+    assert!(badge && b.text_width(true) == b.width - 12.0);
+    assert!(
+        l.boxes
+            .iter()
+            .all(|b| b.dove(false).is_some() == b.deceased)
+    );
+    assert!(dove_svg(0.0, 0.0, 24.0).starts_with("M2.00 10.60 L"));
 }
 
 /// Places where one family's child line crosses another's: a horizontal run passing through the
@@ -500,18 +577,15 @@ fn child_lines_do_not_cross() {
     // Olive and Betty): their rail used to run across the ex-partner's drop.
     let f = fixture();
     let tree = f.e.tree();
-    // With two generations of other relatives, cousins' families can still interleave in the
-    // up half (a placement limit, not a routing one).
-    for others in 0..=1 {
-        let opts = LayoutOptions {
-            others,
-            ..LayoutOptions::default()
-        };
-        for &id in tree.people.keys() {
-            let l = layout(tree, id, &opts);
-            let n = crossings(&l);
-            let who = tree.people[&id].display_name();
-            assert_eq!(n, 0, "{n} crossings from {who} with others {others}");
-        }
+    // Deeper down, the inward-facing side of an ancestor couple (the mother's father's
+    // siblings, say) has descendants that must pass the other family's line: a known limit
+    // (`layout.md`, "Algorithm").
+    for who in [
+        "Me", "Tom", "Sue", "Don", "Ann", "Hugo", "Al", "Gus", "Greta", "Gil", "Hal",
+    ] {
+        let id = f.id(who);
+        let l = layout(tree, id, &Folds::default(), &LayoutOptions::default());
+        let n = crossings(&l);
+        assert_eq!(n, 0, "{n} crossings from {who}");
     }
 }

@@ -571,6 +571,15 @@ pub struct Settings {
     pub extra: Extra,
 }
 
+impl Settings {
+    /// Makes `id` the home person: `defaultFocus`, and the older `me` alongside it so earlier
+    /// versions word labels the same way (`format.md`).
+    pub fn set_home(&mut self, id: Id) {
+        self.default_focus = Some(id);
+        self.me = Some(id);
+    }
+}
+
 // ---- Tree -----------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -625,21 +634,14 @@ impl Tree {
         self.people.get(&id).filter(|p| !p.is_deleted())
     }
 
-    /// Whose point of view relationship labels are worded from: "me" if set, otherwise the
-    /// starting person. See `docs/relationships.md`.
-    pub fn perspective(&self) -> Option<Id> {
-        [self.settings.me, self.settings.default_focus]
+    /// The home person (`format.md`): who the tree is drawn around, Home returns to, and labels
+    /// are worded from. `defaultFocus` if they exist, else the older `me`, else the first living
+    /// person by id. `None` only for a tree with nobody in it.
+    pub fn home(&self) -> Option<Id> {
+        [self.settings.default_focus, self.settings.me]
             .into_iter()
             .flatten()
             .find(|id| self.person(*id).is_some())
-    }
-
-    /// Who the tree opens on: the default focus if they exist, otherwise the first living
-    /// person by id. `None` only for a tree with nobody in it.
-    pub fn start_person(&self) -> Option<Id> {
-        self.settings
-            .default_focus
-            .filter(|id| self.person(*id).is_some())
             .or_else(|| self.living_people().next().map(|(id, _)| *id))
     }
 
@@ -741,20 +743,29 @@ mod tests {
     }
 
     #[test]
-    fn start_person_is_the_default_focus() {
+    fn home_is_the_default_focus_then_me() {
         let (mut e, me) = editor();
-        e.add_relative(me, Relative::Parent, None).unwrap();
-        assert_eq!(e.tree().start_person(), Some(me));
+        let mum = e.add_relative(me, Relative::Parent, None).unwrap();
+        assert_eq!(e.tree().home(), Some(me));
+        let mut tree = e.tree().clone();
+        tree.settings.default_focus = None;
+        tree.settings.me = Some(mum);
+        assert_eq!(tree.home(), Some(mum));
+        tree.settings.set_home(me);
+        assert_eq!(
+            (tree.settings.default_focus, tree.settings.me),
+            (Some(me), Some(me))
+        );
     }
 
     #[test]
-    fn start_person_falls_back_to_the_first_living_person() {
+    fn home_falls_back_to_the_first_living_person() {
         let (mut e, me) = editor();
         let mum = e.add_relative(me, Relative::Parent, None).unwrap();
         e.delete_person(me).unwrap();
-        assert_eq!(e.tree().start_person(), Some(mum));
+        assert_eq!(e.tree().home(), Some(mum));
         e.delete_person(mum).unwrap();
-        assert_eq!(e.tree().start_person(), None);
+        assert_eq!(e.tree().home(), None);
     }
 
     #[test]

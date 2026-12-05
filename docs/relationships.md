@@ -1,10 +1,9 @@
 # Relationship labels
 
-Bloodline labels every person relative to "me", the person marked as the tree's owner ("This Is
-Me"), whoever is focused: focusing on your grandfather changes the view, not the words. A tree
-with no "me" uses its starting person (`settings.defaultFocus`) instead, and only a tree with
-neither is labelled relative to the focused person. The sidebar shows the label for the
-selected person, and the tree can show one under each box.
+Bloodline labels every person relative to the **home person** (`settings.defaultFocus`, set with
+"Make home person"), whoever is selected: selecting your grandfather selects him, it doesn't
+change the words. Making him the home person does. The home person's own label is "home". The
+sidebar shows the label for the selected person, and the tree can show one under each box.
 `bloodline-core` computes the labels, so both apps word them identically.
 
 ## Which links count
@@ -32,7 +31,7 @@ number of generations from F up to the ancestor and `b` from T up to it. Ties pi
 
 | a | b | Label (female / male / neutral) |
 |---|---|---|
-| 0 | 0 | (the focus) "you" / the person's own name in the sidebar |
+| 0 | 0 | (the home person) "home" / the person's own name in the sidebar |
 | 0 | 1 | daughter / son / child |
 | 0 | 2 | granddaughter / grandson / grandchild |
 | 0 | n ≥ 3 | great-…-granddaughter: n − 2 "great-"s; from 4 greats on, "4× great-granddaughter" |

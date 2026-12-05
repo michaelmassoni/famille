@@ -79,7 +79,10 @@ enum Source {
 #[derive(Default)]
 struct AppState {
     doc: Option<Doc>,
+    /// The selected person, shown in the sidebar (the tree is drawn around the home person).
     focus: Option<Id>,
+    /// This device's folds for the open tree (`layout.md`, "Folds"), kept in the config dir.
+    folds: layout::Folds,
     show_labels: bool,
     show_photos: bool,
 }
@@ -105,7 +108,6 @@ pub struct Ui {
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
     search_results: gtk::ListBox,
-    generations: [adw::SpinRow; 3],
     labels_row: adw::SwitchRow,
     photos_row: adw::SwitchRow,
     display: DisplayRows,
@@ -241,17 +243,6 @@ impl Ui {
         let options_list = gtk::ListBox::new();
         options_list.add_css_class("boxed-list");
         options_list.set_selection_mode(gtk::SelectionMode::None);
-        let spin = |title: &str| {
-            let row = adw::SpinRow::with_range(0.0, 12.0, 1.0);
-            row.set_title(title);
-            options_list.append(&row);
-            row
-        };
-        let generations = [
-            spin("Parent generations"),
-            spin("Child generations"),
-            spin("Other relatives"),
-        ];
         let labels_row = adw::SwitchRow::builder()
             .title("Show relationships")
             .build();
@@ -407,7 +398,6 @@ impl Ui {
             search_bar,
             search_entry,
             search_results,
-            generations,
             labels_row,
             photos_row,
             display,
@@ -430,6 +420,12 @@ impl Ui {
         self.canvas.on_select(move |id| {
             if let Some(ui) = ui.upgrade() {
                 ui.set_focus(id, true);
+            }
+        });
+        let ui = Rc::downgrade(self);
+        self.canvas.on_toggle(move |t| {
+            if let Some(ui) = ui.upgrade() {
+                ui.toggle_fold(t);
             }
         });
 
@@ -531,21 +527,6 @@ impl Ui {
         });
 
         // Tree options.
-        for (i, row) in self.generations.iter().enumerate() {
-            let ui = Rc::downgrade(self);
-            row.connect_value_notify(move |r| {
-                let Some(ui) = ui.upgrade() else { return };
-                if ui.building.get() {
-                    return;
-                }
-                let value = r.value() as u8;
-                ui.edit_settings(|s| match i {
-                    0 => s.generations.parents = value,
-                    1 => s.generations.children = value,
-                    _ => s.generations.others = value,
-                });
-            });
-        }
         self.connect_display();
         let ui = Rc::downgrade(self);
         self.labels_row.connect_active_notify(move |r| {
@@ -833,25 +814,122 @@ impl Ui {
         self.edit(true, |e| e.update_settings(settings));
     }
 
+    /// Selects a person: their box is outlined and the sidebar shows them. The drawing stays as
+    /// it is; someone folded away is revealed first (`layout.md`, "Folds"). With
+    /// `keep_on_screen` (a click on the tree) the view doesn't move, otherwise it centres on
+    /// them.
     pub fn set_focus(self: &Rc<Self>, id: Id, keep_on_screen: bool) {
-        if self.focus() == Some(id) {
+        let drawn = self.canvas.shows(id);
+        if self.focus() == Some(id) && drawn {
             return;
         }
+        if !drawn {
+            let revealed = {
+                let mut st = self.state.borrow_mut();
+                let st = &mut *st;
+                match st.doc.as_ref() {
+                    Some(doc) => {
+                        let tree = doc.editor.tree();
+                        tree.home()
+                            .is_some_and(|home| layout::reveal(tree, home, &mut st.folds, id))
+                    }
+                    None => false,
+                }
+            };
+            if !revealed {
+                self.offer_home(id);
+                return;
+            }
+            self.save_folds();
+        }
         self.state.borrow_mut().focus = Some(id);
-        self.refresh(keep_on_screen.then_some(id), true);
-        if !keep_on_screen {
+        if drawn {
+            self.canvas.set_selected(Some(id));
+            self.rebuild_sidebar();
+        } else {
+            self.refresh(None, true);
+        }
+        if !keep_on_screen || !drawn {
             self.canvas.centre_on(id);
         }
     }
 
-    fn go_home(self: &Rc<Self>) {
-        let target = self.with_tree(|t| {
-            t.settings
-                .default_focus
-                .or(t.settings.me)
-                .filter(|id| t.person(*id).is_some())
+    /// For someone the drawing can't reach by opening folds: offer to draw the tree around them.
+    fn offer_home(self: &Rc<Self>, id: Id) {
+        let name = self
+            .with_tree(|t| describe::name(t, id))
+            .unwrap_or_default();
+        let toast = adw::Toast::builder()
+            .title(format!("{name} isn’t in this view"))
+            .button_label("Make Home Person")
+            .timeout(8)
+            .build();
+        let ui = Rc::downgrade(self);
+        toast.connect_button_clicked(move |_| {
+            if let Some(ui) = ui.upgrade() {
+                ui.make_home(id);
+            }
         });
-        if let Some(Some(id)) = target {
+        self.toasts.add_toast(toast);
+    }
+
+    /// Makes `id` the home person: the tree is drawn around them, and labels are worded from
+    /// their point of view. Their box stays where it was on screen while the tree moves.
+    pub fn make_home(self: &Rc<Self>, id: Id) {
+        self.state.borrow_mut().focus = Some(id);
+        let mut settings = match self.with_tree(|t| t.settings.clone()) {
+            Some(s) => s,
+            None => return,
+        };
+        settings.set_home(id);
+        let done = {
+            let mut st = self.state.borrow_mut();
+            st.doc
+                .as_mut()
+                .map(|doc| doc.editor.update_settings(settings))
+        };
+        match done {
+            Some(Ok(())) => {
+                let shown = self.canvas.shows(id);
+                self.refresh(Some(id), true);
+                if !shown {
+                    self.canvas.centre_on(id);
+                }
+            }
+            Some(Err(e)) => self.toast(&capitalise(&e.to_string())),
+            None => {}
+        }
+    }
+
+    /// Presses a fold toggle, keeping its box still on screen.
+    fn toggle_fold(self: &Rc<Self>, t: layout::Toggle) {
+        self.state.borrow_mut().folds.set(t.fold.clone(), !t.open);
+        self.save_folds();
+        self.refresh(Some(t.person), false);
+    }
+
+    /// Where this device keeps a tree's folds.
+    fn folds_file(tree: &Tree) -> PathBuf {
+        glib::user_config_dir()
+            .join("bloodline")
+            .join("folds")
+            .join(tree.id.to_string())
+    }
+
+    fn save_folds(&self) {
+        let st = self.state.borrow();
+        let Some(doc) = st.doc.as_ref() else { return };
+        let path = Self::folds_file(doc.editor.tree());
+        let text = st.folds.to_strings().join("\n");
+        // Best effort: folds are a convenience, not data.
+        let _ = path
+            .parent()
+            .map(std::fs::create_dir_all)
+            .map(|_| std::fs::write(&path, text));
+    }
+
+    fn go_home(self: &Rc<Self>) {
+        if let Some(Some(id)) = self.with_tree(Tree::home) {
             self.set_focus(id, false);
             self.canvas.centre_on(id);
         }
@@ -897,12 +975,9 @@ impl Ui {
                 Some(doc) => {
                     let tree = doc.editor.tree();
                     // The focus may have been deleted (or undone away).
-                    let valid = focus.filter(|id| tree.person(*id).is_some()).or_else(|| {
-                        tree.settings
-                            .default_focus
-                            .filter(|id| tree.person(*id).is_some())
-                            .or_else(|| tree.living_people().next().map(|(id, _)| *id))
-                    });
+                    let valid = focus
+                        .filter(|id| tree.person(*id).is_some())
+                        .or_else(|| tree.home());
                     let (u, r) = (
                         doc.editor.undo_label().is_some(),
                         doc.editor.redo_label().is_some(),
@@ -946,29 +1021,19 @@ impl Ui {
         let st = self.state.borrow();
         let doc = st.doc.as_ref().expect("checked");
         let tree = doc.editor.tree();
-        let Some(focus) = st.focus else {
+        let (Some(focus), Some(home)) = (st.focus, tree.home()) else {
             return;
         };
-        let g = tree.settings.generations;
         let opts = LayoutOptions {
-            parents: g.parents,
-            children: g.children,
-            others: g.others,
             show_labels: st.show_labels,
             show_photos: st.show_photos,
         };
         self.canvas.sync_photos(doc.editor.document());
-        let l = crate::timed("layout", || layout::layout(tree, focus, &opts));
-        self.canvas.set_layout(l, focus, keep);
+        let l = crate::timed("layout", || layout::layout(tree, home, &st.folds, &opts));
+        self.canvas.set_layout(l, keep);
+        self.canvas.set_selected(Some(focus));
 
         self.building.set(true);
-        for (row, v) in self
-            .generations
-            .iter()
-            .zip([g.parents, g.children, g.others])
-        {
-            row.set_value(f64::from(v));
-        }
         self.labels_row.set_active(st.show_labels);
         self.photos_row.set_active(st.show_photos);
         let names = &tree.settings.names;
@@ -1094,7 +1159,11 @@ impl Ui {
     // ---- Documents ----------------------------------------------------------------------
 
     fn load(self: &Rc<Self>, editor: Editor, path: Option<PathBuf>) {
-        let focus = editor.tree().start_person();
+        let focus = editor.tree().home();
+        // This device's folds for this tree, if it has opened it before.
+        let folds = std::fs::read_to_string(Self::folds_file(editor.tree()))
+            .map(|s| layout::Folds::from_strings(s.lines()))
+            .unwrap_or_default();
         if let Some(p) = &path {
             remember(p);
         }
@@ -1115,6 +1184,7 @@ impl Ui {
                 monitor: None,
             });
             st.focus = focus;
+            st.folds = folds;
         }
         self.close_confirmed.set(false);
         self.refresh(None, true);
@@ -1637,17 +1707,12 @@ impl Ui {
     /// The current view's layout, as drawn on screen.
     fn current_layout(&self) -> Option<layout::Layout> {
         let st = self.state.borrow();
-        let (doc, focus) = (st.doc.as_ref()?, st.focus?);
-        let t = doc.editor.tree();
-        let g = t.settings.generations;
+        let t = st.doc.as_ref()?.editor.tree();
         let opts = LayoutOptions {
-            parents: g.parents,
-            children: g.children,
-            others: g.others,
             show_labels: st.show_labels,
             show_photos: st.show_photos,
         };
-        Some(layout::layout(t, focus, &opts))
+        Some(layout::layout(t, t.home()?, &st.folds, &opts))
     }
 
     fn print(self: &Rc<Self>) {
@@ -1919,10 +1984,27 @@ impl Ui {
                     .set_selected(arg.parse().unwrap_or(0)),
                 "surnamefirst" => self.display.surname_first.set_active(true),
                 "nicknames" => self.display.nicknames.set_active(true),
-                // Words labels from the focused person's point of view ("This Is Me").
-                "me" => {
+                // Makes the selected person the home person.
+                "home" => {
                     if let Some(id) = self.focus() {
-                        self.edit_settings(|s| s.me = Some(id));
+                        self.make_home(id);
+                    }
+                }
+                // Presses the first fold toggle on the selected person's box (`fold`), or on
+                // a family they are a parent in (`fold=children`).
+                "fold" => {
+                    let found = self.focus().and_then(|id| {
+                        let l = self.canvas.layout();
+                        l.toggles
+                            .iter()
+                            .find(|t| match &t.fold {
+                                layout::Fold::Children(ps) => arg == "children" && ps.contains(&id),
+                                layout::Fold::Parents(p) => arg != "children" && *p == id,
+                            })
+                            .cloned()
+                    });
+                    if let Some(t) = found {
+                        self.toggle_fold(t);
                     }
                 }
                 "undo" => self.undo_redo(true),

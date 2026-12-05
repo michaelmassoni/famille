@@ -1,5 +1,6 @@
-//! The tree canvas: draws a core `Layout` and handles pan, zoom, click-to-focus and the
-//! animated slide when the focus changes. It computes no layout itself.
+//! The tree canvas: draws a core `Layout` with its fold toggles and handles pan, zoom, clicks
+//! (select a box, press a toggle) and the animated slide when the layout changes. It computes
+//! no layout itself.
 //!
 //! Each box is drawn once into its own GSK render node and cached by its contents; the lines are
 //! one node per layout, made of plain rectangles. A frame only places these cached nodes with the
@@ -13,7 +14,10 @@ use std::rc::Rc;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use bloodline_core::Id;
-use bloodline_core::layout::{Fill, Layout, PHOTO_SIZE, PHOTO_SPACE, PersonBox, Role};
+use bloodline_core::layout::{
+    DOVE, DOVE_SIZE, Fill, Layout, PHOTO_SIZE, PHOTO_SPACE, PathOp, PersonBox, Role, TOGGLE_SIZE,
+    Toggle,
+};
 use gtk::{gdk, glib, graphene, gsk, pango};
 
 const ANIMATION_US: f64 = 260_000.0;
@@ -40,12 +44,17 @@ pub struct State {
     pinch_start: f64,
     pointer: (f64, f64),
     on_select: Option<Rc<dyn Fn(Id)>>,
+    on_toggle: Option<Rc<dyn Fn(Toggle)>>,
+    /// The selected person, outlined in the accent colour.
+    selected: Option<Id>,
     /// Decoded profile photos, by media id (media files never change once stored).
     photos: HashMap<Id, gdk::Texture>,
     /// All connector lines, drawn in world coordinates; `None` when they must be rebuilt.
     lines: Option<gsk::RenderNode>,
     /// Each box drawn at the origin, by everything its drawing depends on.
     boxes: HashMap<BoxKey, gsk::RenderNode>,
+    /// Each fold toggle drawn at the origin, by text, state and theme.
+    toggles: HashMap<(String, bool, bool), gsk::RenderNode>,
 }
 
 impl State {
@@ -169,6 +178,27 @@ impl Canvas {
         self.state().on_select = Some(Rc::new(f));
     }
 
+    /// Called when a fold toggle is pressed.
+    pub fn on_toggle(&self, f: impl Fn(Toggle) + 'static) {
+        self.state().on_toggle = Some(Rc::new(f));
+    }
+
+    /// Whether `person` has a box (not a ghost) in the current drawing.
+    pub fn shows(&self, person: Id) -> bool {
+        self.state().layout.box_of(person).is_some()
+    }
+
+    /// The layout being drawn.
+    pub fn layout(&self) -> Layout {
+        self.state().layout.clone()
+    }
+
+    /// Outlines `person`'s box (or none).
+    pub fn set_selected(&self, person: Option<Id>) {
+        self.state().selected = person;
+        self.area.queue_draw();
+    }
+
     fn connect(&self) {
         // Rebuild with the right colours when the system switches between light and dark.
         let w = self.area.downgrade();
@@ -212,15 +242,20 @@ impl Canvas {
         click.connect_released(move |_, _, x, y| {
             let Some(area) = w.upgrade() else { return };
             area.grab_focus();
-            let (hit, callback) = {
+            let (toggle, on_toggle, hit, on_select) = {
                 let s = area.imp().state.borrow();
                 if s.dragged {
                     return;
                 }
                 let (wx, wy) = s.to_world(x, y);
-                (s.layout.hit(wx, wy).map(|b| b.person), s.on_select.clone())
+                // Toggles are small: allow a few pixels around them on screen.
+                let toggle = s.layout.hit_toggle(wx, wy, 4.0 / s.scale).cloned();
+                let hit = s.layout.hit(wx, wy).map(|b| b.person);
+                (toggle, s.on_toggle.clone(), hit, s.on_select.clone())
             };
-            if let (Some(person), Some(cb)) = (hit, callback) {
+            if let (Some(t), Some(cb)) = (toggle, on_toggle) {
+                cb(t);
+            } else if let (Some(person), Some(cb)) = (hit, on_select) {
                 cb(person);
             }
         });
@@ -284,26 +319,18 @@ impl Canvas {
         self.area.add_controller(pinch);
     }
 
-    /// Shows a new layout. With `keep`, the focus box lands where `keep`'s box was on screen
-    /// (the clicked box stays under the pointer) and boxes slide from their old places;
-    /// otherwise the focus box is centred.
-    pub fn set_layout(&self, layout: Layout, focus: Id, keep: Option<Id>) {
+    /// Shows a new layout. With `keep` in both the old and the new layout, its box stays where
+    /// it was on screen (the toggle you pressed stays under the pointer) and boxes slide from
+    /// their old places; otherwise the view stays where it is.
+    pub fn set_layout(&self, layout: Layout, keep: Option<Id>) {
         let mut s = self.state();
         let old = std::mem::take(&mut s.layout);
-        let (width, height) = (s.size.0.max(1.0), s.size.1.max(1.0));
 
-        let anchor = keep
-            .and_then(|k| old.box_of(k))
-            .map(|b| (b.x * s.scale + s.offset.0, b.y * s.scale + s.offset.1));
+        let anchor = keep.and_then(|k| Some((old.box_of(k)?, layout.box_of(k)?)));
         let old_offset = s.offset;
-        if let Some(b) = layout.box_of(focus) {
-            s.offset = match anchor {
-                Some((sx, sy)) => (sx - b.x * s.scale, sy - b.y * s.scale),
-                None => (
-                    width / 2.0 - (b.x + b.width / 2.0) * s.scale,
-                    height / 2.0 - (b.y + b.height / 2.0) * s.scale,
-                ),
-            };
+        if let Some((was, now)) = anchor {
+            let (sx, sy) = (was.x * s.scale + s.offset.0, was.y * s.scale + s.offset.1);
+            s.offset = (sx - now.x * s.scale, sy - now.y * s.scale);
         }
 
         if anchor.is_some() {
@@ -477,9 +504,9 @@ fn palette(dark: bool) -> Palette {
 
 fn box_fill(b: &PersonBox, dark: bool) -> gdk::RGBA {
     if !dark {
-        return rgb(b.shade(b.fill.light_rgb()));
+        return rgb(b.fill.light_rgb());
     }
-    rgb(b.shade(match b.fill {
+    rgb(match b.fill {
         Fill::Female => 0x4d3440,
         Fill::Male => 0x2f3d50,
         Fill::OtherGender => 0x3f3552,
@@ -487,7 +514,7 @@ fn box_fill(b: &PersonBox, dark: bool) -> gdk::RGBA {
         Fill::Living => 0x2f4630,
         Fill::Deceased => 0x403d39,
         Fill::Label(c) => c,
-    }))
+    })
 }
 
 fn with_alpha(c: &gdk::RGBA, a: f64) -> gdk::RGBA {
@@ -506,10 +533,11 @@ pub struct BoxKey {
     show_photos: bool,
     size: (u32, u32),
     dark: bool,
+    selected: bool,
 }
 
 impl BoxKey {
-    fn new(b: &PersonBox, show_photos: bool, dark: bool) -> Self {
+    fn new(b: &PersonBox, show_photos: bool, dark: bool, selected: bool) -> Self {
         Self {
             person: b.person,
             text: [
@@ -525,6 +553,7 @@ impl BoxKey {
             show_photos,
             size: ((b.width as f32).to_bits(), (b.height as f32).to_bits()),
             dark,
+            selected,
         }
     }
 }
@@ -602,6 +631,7 @@ fn box_node(
     dark: bool,
     photos: &HashMap<Id, gdk::Texture>,
     show_photos: bool,
+    selected: bool,
 ) -> Option<gsk::RenderNode> {
     let p = palette(dark);
     let snap = gtk::Snapshot::new();
@@ -610,10 +640,11 @@ fn box_node(
     snap.push_rounded_clip(&rounded);
     snap.append_color(&box_fill(b, dark), &rect);
     snap.pop();
-    let (border, bw) = if b.role == Role::Focus {
-        (p.accent, 3.0)
-    } else {
-        (p.border, 1.0)
+    // The selected box is outlined in the accent colour, the home person's more heavily.
+    let (border, bw) = match (selected, b.role == Role::Home) {
+        (true, _) => (p.accent, 3.0),
+        (false, true) => (p.text, 2.0),
+        (false, false) => (p.border, 1.0),
     };
     snap.append_border(&rounded, &[bw; 4], &[border; 4]);
 
@@ -650,28 +681,72 @@ fn box_node(
         // Unnamed people's lines say who they are, drawn as a hint (`layout.md`).
         (&b.names[0], font(13.5, !b.unnamed, b.unnamed), 13.5, text),
         (&b.names[1], font(13.5, !b.unnamed, b.unnamed), 13.5, text),
-        (
-            &b.years,
-            font(11.5, false, false),
-            11.5,
-            if b.deceased { p.dim } else { text },
-        ),
+        (&b.years, font(11.5, false, false), 11.5, text),
         (&b.label, font(11.5, false, true), 11.5, p.dim),
     ] {
         if !t.is_empty() {
             let layout = widget.create_pango_layout(Some(t));
             layout.set_font_description(Some(&f));
-            layout.set_width(((b.width - 12.0) * f64::from(pango::SCALE)) as i32);
+            let width = if std::ptr::eq(t, &b.names[0]) || std::ptr::eq(t, &b.names[1]) {
+                b.text_width(show_photos)
+            } else {
+                b.width - 12.0
+            };
+            layout.set_width((width * f64::from(pango::SCALE)) as i32);
             layout.set_ellipsize(pango::EllipsizeMode::End);
             layout.set_alignment(pango::Alignment::Center);
             snap.save();
-            snap.translate(&graphene::Point::new(6.0, ty as f32));
+            snap.translate(&graphene::Point::new(
+                ((b.width - width) / 2.0) as f32,
+                ty as f32,
+            ));
             snap.append_layout(&layout, &colour);
             snap.restore();
         }
         ty += size + 5.0;
     }
+    // Deceased people get a dove: in the corner, or as a badge on the photo (`layout.md`).
+    if let Some((dx, dy, badge)) = b.dove(show_photos) {
+        let (dx, dy) = ((dx - b.x) as f32, (dy - b.y) as f32);
+        let size = DOVE_SIZE as f32;
+        if badge {
+            let r = size / 2.0 + 3.0;
+            let disc =
+                graphene::Rect::new(dx + size / 2.0 - r, dy + size / 2.0 - r, 2.0 * r, 2.0 * r);
+            let round = gsk::RoundedRect::from_rect(disc, r);
+            snap.push_rounded_clip(&round);
+            snap.append_color(&box_fill(b, dark), &disc);
+            snap.pop();
+            snap.append_border(&round, &[1.0; 4], &[p.border; 4]);
+        }
+        snap.append_fill(&dove_path(dx, dy, size), gsk::FillRule::Winding, &p.dim);
+    }
     snap.to_node()
+}
+
+/// The core's dove, scaled to `size` at (`x`, `y`).
+fn dove_path(x: f32, y: f32, size: f32) -> gsk::Path {
+    let k = size / 24.0;
+    let p = |a: f64, b: f64| (x + a as f32 * k, y + b as f32 * k);
+    let builder = gsk::PathBuilder::new();
+    for op in DOVE {
+        match *op {
+            PathOp::Move(a, b) => {
+                let (px, py) = p(a, b);
+                builder.move_to(px, py);
+            }
+            PathOp::Line(a, b) => {
+                let (px, py) = p(a, b);
+                builder.line_to(px, py);
+            }
+            PathOp::Cubic(a, b, c, d, e, f) => {
+                let ((x1, y1), (x2, y2), (x3, y3)) = (p(a, b), p(c, d), p(e, f));
+                builder.cubic_to(x1, y1, x2, y2, x3, y3);
+            }
+            PathOp::Close => builder.close(),
+        }
+    }
+    builder.to_path()
 }
 
 /// The round photo at the top of a box, or the person's initials when there is none.
@@ -733,7 +808,10 @@ fn compose(s: &mut State, widget: &TreeCanvas, snapshot: &gtk::Snapshot, dark: b
         .layout
         .boxes
         .iter()
-        .map(|b| BoxKey::new(b, show_photos, dark))
+        .map(|b| {
+            let selected = s.selected == Some(b.person) && b.role != Role::Ghost;
+            BoxKey::new(b, show_photos, dark, selected)
+        })
         .collect();
     let missing: Vec<usize> = (0..keys.len())
         .filter(|i| !s.boxes.contains_key(&keys[*i]))
@@ -741,7 +819,8 @@ fn compose(s: &mut State, widget: &TreeCanvas, snapshot: &gtk::Snapshot, dark: b
     if !missing.is_empty() {
         let start = std::time::Instant::now();
         for i in &missing {
-            if let Some(node) = box_node(&s.layout.boxes[*i], widget, dark, &s.photos, show_photos)
+            let b = &s.layout.boxes[*i];
+            if let Some(node) = box_node(b, widget, dark, &s.photos, show_photos, keys[*i].selected)
             {
                 s.boxes.insert(keys[*i].clone(), node);
             }
@@ -804,5 +883,65 @@ fn compose(s: &mut State, widget: &TreeCanvas, snapshot: &gtk::Snapshot, dark: b
         }
         snapshot.restore();
     }
+    // Fold toggles over the lines and boxes; they fade in with a new layout.
+    if progress < 1.0 {
+        snapshot.push_opacity(progress);
+    }
+    let p = palette(dark);
+    let r = (TOGGLE_SIZE / 2.0) as f32;
+    for t in &s.layout.toggles {
+        if t.x + 20.0 < vx0 || t.x - 20.0 > vx1 || t.y + 20.0 < vy0 || t.y - 20.0 > vy1 {
+            continue;
+        }
+        let text = t.text();
+        let node = s
+            .toggles
+            .entry((text.clone(), t.open, dark))
+            .or_insert_with(|| toggle_node(widget, &p, &text, t.open))
+            .clone();
+        snapshot.save();
+        snapshot.translate(&graphene::Point::new(t.x as f32 - r, t.y as f32 - r));
+        snapshot.append_node(&node);
+        snapshot.restore();
+    }
+    if progress < 1.0 {
+        snapshot.pop();
+    }
     snapshot.restore();
+}
+
+/// A fold toggle, drawn at the origin: a pill `TOGGLE_SIZE` high (wider for "+12"), outlined
+/// when open, filled with the accent colour when folded so hidden branches stand out.
+fn toggle_node(widget: &TreeCanvas, p: &Palette, text: &str, open: bool) -> gsk::RenderNode {
+    let snap = gtk::Snapshot::new();
+    let size = TOGGLE_SIZE as f32;
+    let layout = widget.create_pango_layout(Some(text));
+    let mut font = widget
+        .pango_context()
+        .font_description()
+        .unwrap_or_default();
+    font.set_absolute_size(10.0 * f64::from(pango::SCALE));
+    font.set_weight(pango::Weight::Bold);
+    layout.set_font_description(Some(&font));
+    let (tw, th) = layout.pixel_size();
+    let w = (tw as f32 + 8.0).max(size);
+    let rect = graphene::Rect::new((size - w) / 2.0, 0.0, w, size);
+    let round = gsk::RoundedRect::from_rect(rect, size / 2.0);
+    snap.push_rounded_clip(&round);
+    snap.append_color(if open { &p.background } else { &p.accent }, &rect);
+    snap.pop();
+    snap.append_border(
+        &round,
+        &[1.0; 4],
+        &[if open { p.line } else { p.accent }; 4],
+    );
+    snap.save();
+    snap.translate(&graphene::Point::new(
+        (size - tw as f32) / 2.0,
+        (size - th as f32) / 2.0,
+    ));
+    let colour = if open { p.text } else { rgb(0xffffff) };
+    snap.append_layout(&layout, &colour);
+    snap.restore();
+    snap.to_node().expect("a toggle draws something")
 }

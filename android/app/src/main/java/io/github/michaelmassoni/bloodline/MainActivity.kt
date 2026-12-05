@@ -59,7 +59,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -156,6 +158,17 @@ fun BloodlineScreen(model: TreeViewModel) {
             model.messageShown()
             snackbar.showSnackbar(it)
         }
+    }
+    // Someone the drawing can't reach by opening folds (search, a picker).
+    LaunchedEffect(state.offerHome) {
+        val person = state.offerHome ?: return@LaunchedEffect
+        model.offerHomeShown()
+        val result = snackbar.showSnackbar(
+            "They aren’t in this view",
+            actionLabel = "Make home person",
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) model.makeHome(person)
     }
     BackHandler(enabled = pages.size > 1) { model.back() }
 
@@ -254,7 +267,7 @@ private fun TreeScreen(
                         }
                         UndoRedo(model, state)
                         IconButton(onClick = model::goHome) {
-                            Icon(Icons.Filled.Home, contentDescription = "Back to start")
+                            Icon(Icons.Filled.Home, contentDescription = "Home person")
                         }
                     }
                 },
@@ -302,10 +315,13 @@ private fun TreeScreen(
                     layout != null && focus != null -> {
                         TreeCanvas(
                             layout = layout,
-                            focus = focus,
+                            selected = focus,
+                            anchor = state.anchor,
+                            centre = state.centre,
                             photos = state.photos,
-                            // Tap someone to centre the tree on them; tap them again for details.
+                            // Tap someone to select them; tap them again for their details.
                             onSelect = { p -> if (p == focus) model.show(p) else model.focus(p) },
+                            onToggle = model::toggle,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Notices(state, model, Modifier.align(Alignment.TopCenter))

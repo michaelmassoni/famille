@@ -1,4 +1,5 @@
-//! Tree layout around a focus person. The rules are in `docs/layout.md`.
+//! Tree layout: the whole family around the home person, with folds. The rules are in
+//! `docs/layout.md`.
 //!
 //! The layout is built from blocks: groups of boxes with a contour (the leftmost and rightmost
 //! edge on each row). Blocks are packed side by side as tightly as their contours allow, so
@@ -23,30 +24,21 @@ pub const GENERATION_GAP: f64 = 56.0;
 /// A child line within this distance of its parents' drop is drawn straight down from the drop.
 const SNAP: f64 = 12.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A fold toggle's diameter (`layout.md`, "Folds").
+pub const TOGGLE_SIZE: f64 = 16.0;
+/// The dove marking a deceased person (`layout.md`, "Names and colours").
+pub const DOVE_SIZE: f64 = 14.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LayoutOptions {
-    pub parents: u8,
-    pub children: u8,
-    pub others: u8,
     pub show_labels: bool,
     pub show_photos: bool,
 }
 
-impl Default for LayoutOptions {
-    fn default() -> Self {
-        Self {
-            parents: 3,
-            children: 3,
-            others: 1,
-            show_labels: false,
-            show_photos: false,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
-    Focus,
+    /// The home person, whom the tree is drawn around.
+    Home,
     Ancestor,
     Descendant,
     Partner,
@@ -110,26 +102,191 @@ impl Fill {
 }
 
 impl PersonBox {
-    /// Whether apps draw this box's fill through [`grey_out`]: deceased people, unless the fill
-    /// already marks them as deceased.
-    pub fn greyed(&self) -> bool {
-        self.deceased && self.fill != Fill::Deceased
+    /// Where a deceased person's dove goes: the top left corner of a [`DOVE_SIZE`] square, and
+    /// whether it is a badge on the photo (apps draw a disc of the box's fill behind it,
+    /// `DOVE_SIZE + 6` across). `None` for the living.
+    pub fn dove(&self, show_photos: bool) -> Option<(f64, f64, bool)> {
+        if !self.deceased {
+            return None;
+        }
+        Some(if show_photos {
+            // On the lower right of the photo's circle (centred, 8 below the top).
+            let r = PHOTO_SIZE / 2.0;
+            let (cx, cy) = (self.x + self.width / 2.0, self.y + 8.0 + r);
+            let d = r * std::f64::consts::FRAC_1_SQRT_2;
+            (cx + d - DOVE_SIZE / 2.0, cy + d - DOVE_SIZE / 2.0, true)
+        } else {
+            (self.x + self.width - DOVE_SIZE - 6.0, self.y + 6.0, false)
+        })
     }
 
-    /// The colour to draw this box with, given its fill in the app's palette: greyed out when
-    /// [`greyed`](Self::greyed).
-    pub fn shade(&self, rgb: u32) -> u32 {
-        if self.greyed() { grey_out(rgb) } else { rgb }
+    /// The width the name lines are fitted (ellipsised) to: the box less a margin, and less
+    /// the dove's corner on both sides (so the names stay centred) when it is in the corner.
+    pub fn text_width(&self, show_photos: bool) -> f64 {
+        match self.dove(show_photos) {
+            Some((_, _, false)) => self.width - 2.0 * (DOVE_SIZE + 8.0),
+            _ => self.width - 12.0,
+        }
     }
 }
 
-/// A deceased person's fill: the colour mostly washed to grey of the same lightness, keeping a
-/// fifth of it, as RGB (`layout.md`).
-pub fn grey_out(rgb: u32) -> u32 {
-    let [_, r, g, b] = rgb.to_be_bytes().map(f64::from);
-    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
-    let mix = |c: f64| (luma + (c - luma) * 0.2).round().clamp(0.0, 255.0) as u32;
-    (mix(r) << 16) | (mix(g) << 8) | mix(b)
+/// One step of a drawn outline, in a 24 × 24 square.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PathOp {
+    Move(f64, f64),
+    Line(f64, f64),
+    /// Two control points, then the end point.
+    Cubic(f64, f64, f64, f64, f64, f64),
+    Close,
+}
+
+/// The dove marking deceased people, a filled outline in a 24 × 24 square, flying left. Apps
+/// scale it to [`DOVE_SIZE`] and fill it with the box's secondary text colour.
+pub const DOVE: &[PathOp] = &[
+    PathOp::Move(2.0, 10.6),
+    PathOp::Line(4.6, 9.2),
+    PathOp::Cubic(5.0, 7.3, 7.2, 6.5, 8.6, 7.6),
+    PathOp::Cubic(9.3, 8.1, 9.7, 8.9, 10.1, 9.6),
+    PathOp::Cubic(11.3, 6.6, 14.6, 3.6, 19.5, 2.4),
+    PathOp::Cubic(18.6, 6.4, 16.8, 9.3, 14.2, 11.0),
+    PathOp::Cubic(16.4, 11.4, 19.4, 12.4, 22.4, 15.2),
+    PathOp::Cubic(19.2, 15.9, 16.3, 15.9, 13.8, 15.2),
+    PathOp::Cubic(10.6, 17.4, 6.4, 16.4, 5.3, 12.8),
+    PathOp::Cubic(5.0, 11.8, 4.6, 11.2, 4.3, 11.0),
+    PathOp::Close,
+];
+
+/// [`DOVE`] as SVG path data, scaled to `size` and moved to (`x`, `y`).
+pub fn dove_svg(x: f64, y: f64, size: f64) -> String {
+    let k = size / 24.0;
+    let p = |px: f64, py: f64| format!("{:.2} {:.2}", x + px * k, y + py * k);
+    DOVE.iter()
+        .map(|op| match *op {
+            PathOp::Move(a, b) => format!("M{}", p(a, b)),
+            PathOp::Line(a, b) => format!("L{}", p(a, b)),
+            PathOp::Cubic(a, b, c, d, e, f) => format!("C{} {} {}", p(a, b), p(c, d), p(e, f)),
+            PathOp::Close => "Z".to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// ---- Folds ----------------------------------------------------------------------------------
+
+/// A branch of the tree that can be folded away (`layout.md`, "Folds").
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Fold {
+    /// A family's children, by the family's parents' ids in order.
+    Children(Vec<Id>),
+    /// A person's parents, with their siblings and everything above.
+    Parents(Id),
+}
+
+impl Fold {
+    /// The fold of the children of `parents`, in any order.
+    pub fn children(parents: &[Id]) -> Self {
+        let mut p = parents.to_vec();
+        p.sort();
+        p.dedup();
+        Fold::Children(p)
+    }
+
+    /// `c:<uuid>,<uuid>` or `p:<uuid>`.
+    pub fn key(&self) -> String {
+        match self {
+            Fold::Children(p) => {
+                let ids: Vec<String> = p.iter().map(Id::to_string).collect();
+                format!("c:{}", ids.join(","))
+            }
+            Fold::Parents(p) => format!("p:{p}"),
+        }
+    }
+
+    pub fn parse(key: &str) -> Option<Self> {
+        let (kind, ids) = key.split_once(':')?;
+        match kind {
+            "c" => {
+                let ids: Vec<Id> = ids
+                    .split(',')
+                    .map(|s| s.parse().ok())
+                    .collect::<Option<_>>()?;
+                Some(Fold::children(&ids))
+            }
+            "p" => ids.parse().ok().map(Fold::Parents),
+            _ => None,
+        }
+    }
+}
+
+/// The folds that differ from the default, kept per device and per tree, not in the file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Folds(BTreeMap<Fold, bool>);
+
+impl Folds {
+    /// Whether `fold` was set open (`Some(true)`) or folded, or `None` for the default.
+    pub fn open(&self, fold: &Fold) -> Option<bool> {
+        self.0.get(fold).copied()
+    }
+
+    /// Records a toggle press: `fold` is now `open` or folded.
+    pub fn set(&mut self, fold: Fold, open: bool) {
+        self.0.insert(fold, open);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// For storing: `+` (open) or `-` (folded), then the fold's [`key`](Fold::key).
+    pub fn to_strings(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .map(|(f, open)| format!("{}{}", if *open { '+' } else { '-' }, f.key()))
+            .collect()
+    }
+
+    /// Reads [`to_strings`](Self::to_strings), skipping anything it doesn't understand.
+    pub fn from_strings<S: AsRef<str>>(items: impl IntoIterator<Item = S>) -> Self {
+        let mut folds = Folds::default();
+        for s in items {
+            let s = s.as_ref();
+            let open = match s.chars().next() {
+                Some('+') => true,
+                Some('-') => false,
+                _ => continue,
+            };
+            if let Some(fold) = Fold::parse(&s[1..]) {
+                folds.set(fold, open);
+            }
+        }
+        folds
+    }
+}
+
+/// A fold's round toggle on the tree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toggle {
+    pub fold: Fold,
+    /// The toggle's centre; it is [`TOGGLE_SIZE`] across.
+    pub x: f64,
+    pub y: f64,
+    pub open: bool,
+    /// For children, how many the family has; for parents, how many parents.
+    pub count: usize,
+    /// The box it belongs to (the person, or the family's first parent), which apps keep still
+    /// on screen when it is pressed.
+    pub person: Id,
+}
+
+impl Toggle {
+    /// "−" when open; folded, "+N" for children and "↑" for parents.
+    pub fn text(&self) -> String {
+        match (&self.fold, self.open) {
+            (_, true) => "−".to_owned(),
+            (Fold::Children(_), false) => format!("+{}", self.count),
+            (Fold::Parents(_), false) => "↑".to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +339,7 @@ pub struct Connector {
 pub struct Layout {
     pub boxes: Vec<PersonBox>,
     pub lines: Vec<Connector>,
+    pub toggles: Vec<Toggle>,
     pub width: f64,
     pub height: f64,
     /// Whether boxes have room for a photo at the top (see [`PHOTO_SPACE`]).
@@ -194,6 +352,15 @@ impl Layout {
         self.boxes
             .iter()
             .find(|b| x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height)
+    }
+
+    /// The fold toggle under a point, for hit testing, with `slop` added around it (apps make
+    /// the touch target bigger than the drawn toggle).
+    pub fn hit_toggle(&self, x: f64, y: f64, slop: f64) -> Option<&Toggle> {
+        let r = TOGGLE_SIZE / 2.0 + slop;
+        self.toggles
+            .iter()
+            .find(|t| (x - t.x).abs() <= r && (y - t.y).abs() <= r)
     }
 
     /// The box of the person themselves (not a ghost).
@@ -227,10 +394,21 @@ enum Rel {
     },
 }
 
+/// A fold toggle waiting for its position: on the family whose parents are the boxes `at`, or
+/// on the person in the box `at[0]`.
+#[derive(Debug, Clone)]
+struct Mark {
+    fold: Fold,
+    at: Vec<usize>,
+    open: bool,
+    count: usize,
+}
+
 #[derive(Debug, Clone, Default)]
 struct Block {
     boxes: Vec<Placed>,
     rels: Vec<Rel>,
+    marks: Vec<Mark>,
     /// Per row: (left edge, right edge).
     contour: BTreeMap<i32, (f64, f64)>,
 }
@@ -284,6 +462,12 @@ impl Block {
                 },
             });
         }
+        for m in other.marks {
+            self.marks.push(Mark {
+                at: m.at.iter().map(|i| i + offset).collect(),
+                ..m
+            });
+        }
         offset
     }
 
@@ -313,6 +497,17 @@ impl Block {
         self.absorb(other)
     }
 
+    /// Moves only the boxes on the rows `rows` picks, leaving the rest where they are.
+    fn shift_rows(&mut self, rows: impl Fn(i32) -> bool, dx: f64) {
+        for b in self.boxes.iter_mut().filter(|b| rows(b.row)) {
+            b.x += dx;
+        }
+        for (_, e) in self.contour.iter_mut().filter(|(r, _)| rows(**r)) {
+            e.0 += dx;
+            e.1 += dx;
+        }
+    }
+
     fn centre_of(&self, indices: &[usize]) -> f64 {
         let lo = indices
             .iter()
@@ -328,9 +523,23 @@ impl Block {
 
 // ---- The builder ----------------------------------------------------------------------------
 
+/// One of a person's families in the down half, while their children are laid out.
+struct Family {
+    /// The partner (an index into the person's partners), or `None` for children alone.
+    partner: Option<usize>,
+    parents: Vec<Id>,
+    open: bool,
+    /// How many children the family has, drawn or folded.
+    count: usize,
+    /// The children's boxes in the children's block, with whether each is a kinship link.
+    heads: Vec<(usize, bool)>,
+}
+
 struct Builder<'a> {
     tree: Index<'a>,
-    opts: LayoutOptions,
+    folds: &'a Folds,
+    /// The home person and their ancestors, whose parents are open by default.
+    line: BTreeSet<Id>,
     placed: BTreeSet<Id>,
     /// Ghost box person ids, so lines can join them to the real box at the end.
     ghosts: Vec<Id>,
@@ -435,113 +644,173 @@ impl Builder<'_> {
         list.sort_by_key(|(k, _)| *k);
         list.into_iter().map(|((_, _, _, id), c)| (id, c)).collect()
     }
+    /// Whether `person`'s parents are drawn: open by default for the home person and their
+    /// ancestors, folded for everyone else (`layout.md`, "Folds").
+    fn parents_open(&self, person: Id) -> bool {
+        self.folds
+            .open(&Fold::Parents(person))
+            .unwrap_or_else(|| self.line.contains(&person))
+    }
 
-    /// A person with their partners and `depth` generations of descendants.
-    fn down(&mut self, person: Id, row: i32, depth: u8, role: Role) -> (Block, usize) {
+    /// Whether a family's children are drawn: open by default.
+    fn children_open(&self, parents: &[Id]) -> bool {
+        self.folds.open(&Fold::children(parents)).unwrap_or(true)
+    }
+
+    /// A person with their partners beside them and their children below, generation after
+    /// generation, as far as the folds allow.
+    ///
+    /// `skip` is a family drawn elsewhere, which is left out with its other parent: an
+    /// ancestor's own family on the home person's line, or a partner's family with the person
+    /// they are drawn beside. `side` puts every partner on that side, outwards; otherwise they
+    /// alternate right and left.
+    fn down(
+        &mut self,
+        person: Id,
+        row: i32,
+        role: Role,
+        skip: Option<&[Id]>,
+        side: Option<Side>,
+    ) -> (Block, usize) {
         let role = self.claim(person, role);
         let (mut block, me) = Block::single(person, row, role);
         if role == Role::Ghost {
             return (block, me);
         }
+        let skipped: BTreeSet<Id> = skip.unwrap_or_default().iter().copied().collect();
+        let partners: Vec<(Id, bool)> = self
+            .partners_of(person)
+            .into_iter()
+            .filter(|(p, _)| !skipped.contains(p))
+            .collect();
+        let on_right: Vec<bool> = (0..partners.len())
+            .map(|i| match side {
+                Some(Side::Left) => false,
+                Some(Side::Right) => true,
+                _ => i % 2 == 0,
+            })
+            .collect();
 
-        // Partners alternate right and left of the person: the first two are adjacent.
-        let partners = self.partners_of(person);
-        let mut right = BOX_WIDTH + PARTNER_GAP;
-        let mut left = -(BOX_WIDTH + PARTNER_GAP);
-        // Each slot is a family whose children hang below: (parent boxes, parents, x).
-        let mut slots: Vec<(Vec<usize>, Vec<Id>, f64)> = Vec::new();
-        let step = BOX_WIDTH + PARTNER_GAP;
-        for (i, (partner, current)) in partners.iter().enumerate() {
-            let on_right = i % 2 == 0;
-            let x = if on_right { right } else { left };
-            let prole = self.claim(*partner, Role::Partner);
-            let idx = block.push(*partner, x, row, prole);
-            block.rels.push(Rel::Couple {
-                a: me,
-                b: idx,
-                current: *current,
-            });
-            slots.push((vec![me, idx], vec![person, *partner], x));
-            let mut cursor = x;
-            // For the focus person, their partners' other families too (step-children), so
-            // nobody close disappears from view.
-            if role == Role::Focus && prole != Role::Ghost && depth > 0 {
-                for (other, other_current) in self.partners_of(*partner) {
-                    if other == person {
-                        continue;
-                    }
-                    cursor += if on_right { step } else { -step };
-                    let orole = self.claim(other, Role::Partner);
-                    let oidx = block.push(other, cursor, row, orole);
-                    block.rels.push(Rel::Couple {
-                        a: idx,
-                        b: oidx,
-                        current: other_current,
-                    });
-                    slots.push((vec![idx, oidx], vec![*partner, other], (x + cursor) / 2.0));
-                }
-                slots.push((
-                    vec![idx],
-                    vec![*partner],
-                    x + if on_right { 0.1 } else { -0.1 },
-                ));
-            }
-            if on_right {
-                right = cursor + step;
-            } else {
-                left = cursor - step;
-            }
-        }
-        slots.push((vec![me], vec![person], 0.0)); // children with no known co-parent
-
-        if depth == 0 {
-            return (block, me);
-        }
-        // Children, grouped by co-parent, groups ordered left to right like the partners.
-        slots.sort_by(|a, b| a.2.total_cmp(&b.2));
+        // Children first, family by family, left to right like the partners above them: left
+        // partners outermost first, then the person's children alone, then right partners.
+        let left = (0..partners.len()).filter(|&i| !on_right[i]).rev();
+        let right = (0..partners.len()).filter(|&i| on_right[i]);
+        let order: Vec<Option<usize>> = left
+            .map(Some)
+            .chain([None])
+            .chain(right.map(Some))
+            .collect();
+        let kid_role = match role {
+            Role::Home | Role::Descendant => Role::Descendant,
+            _ => Role::Collateral,
+        };
         let mut kids_block = Block::default();
-        let mut families = Vec::new();
-        for (pidx, parents, _) in slots {
+        let mut families: Vec<Family> = Vec::new();
+        for f in order {
+            let parents = match f {
+                Some(i) => vec![person, partners[i].0],
+                None => vec![person],
+            };
+            if parents.iter().copied().collect::<BTreeSet<_>>() == skipped {
+                continue;
+            }
             let kids = self.children_of(&parents);
+            if kids.is_empty() {
+                continue;
+            }
+            let open = self.children_open(&parents);
             let mut heads = Vec::new();
-            for (kid, kinship) in kids {
-                let (kb, head) = self.down(kid, row + 1, depth - 1, Role::Descendant);
-                let offset = kids_block.append(kb, SIBLING_GAP);
-                heads.push((head + offset, kinship));
+            if open {
+                for &(kid, kinship) in &kids {
+                    let (kb, head) = self.down(kid, row + 1, kid_role, None, None);
+                    let offset = kids_block.append(kb, SIBLING_GAP);
+                    heads.push((head + offset, kinship));
+                }
             }
-            if !heads.is_empty() {
-                families.push((pidx, heads));
-            }
+            families.push(Family {
+                partner: f,
+                parents,
+                open,
+                count: kids.len(),
+                heads,
+            });
         }
-        if kids_block.boxes.is_empty() {
-            return (block, me);
-        }
-        // Centre the children under the person and their partners.
-        let unit: Vec<usize> = (0..block.boxes.len()).collect();
+
+        // The person as near the middle above their children as the contours allow, leaving
+        // room for their partners on either side.
+        let step = BOX_WIDTH + PARTNER_GAP;
         let heads: Vec<usize> = families
             .iter()
-            .flat_map(|(_, h)| h.iter().map(|(i, _)| *i))
+            .flat_map(|f| f.heads.iter().map(|(i, _)| *i))
             .collect();
-        kids_block.shift(block.centre_of(&unit) - kids_block.centre_of(&heads));
-        let offset = block.absorb(kids_block);
-        for (pidx, heads) in families {
-            block.rels.push(Rel::Family {
-                parents: pidx,
-                children: heads.into_iter().map(|(h, k)| (h + offset, k)).collect(),
+        let mut offset = 0;
+        if !heads.is_empty() {
+            let n_left = on_right.iter().filter(|r| !**r).count() as f64;
+            let width = (partners.len() + 1) as f64 * step - PARTNER_GAP;
+            let target = kids_block.centre_of(&heads) - width / 2.0 + n_left * step;
+            block.shift(nearest_free(&kids_block, &block, target, row));
+            offset = block.absorb(kids_block);
+        }
+
+        // Then each partner, with their other families and (when open) their parents, as close
+        // beside the person as the contours allow, moving only outwards.
+        let mut partner_idx = vec![0; partners.len()];
+        let (mut next_right, mut next_left) = (block.boxes[me].x + step, block.boxes[me].x - step);
+        for (i, &(partner, current)) in partners.iter().enumerate() {
+            let side = if on_right[i] { Side::Right } else { Side::Left };
+            let (mut pb, pidx) =
+                self.with_relatives(partner, row, Role::Partner, side, vec![person, partner]);
+            let x = pb.boxes[pidx].x;
+            let target = if on_right[i] { next_right } else { next_left } - x;
+            let dx = place_outward(&block, &mut pb, row, target, !on_right[i]);
+            if on_right[i] {
+                next_right = x + dx + step;
+            } else {
+                next_left = x + dx - step;
+            }
+            partner_idx[i] = pidx + block.absorb(pb);
+            block.rels.push(Rel::Couple {
+                a: me,
+                b: partner_idx[i],
+                current,
             });
+        }
+
+        for Family {
+            partner,
+            parents,
+            open,
+            count,
+            heads,
+        } in families
+        {
+            let boxes: Vec<usize> = [Some(me), partner.map(|i| partner_idx[i])]
+                .into_iter()
+                .flatten()
+                .collect();
+            block.marks.push(Mark {
+                fold: Fold::children(&parents),
+                at: boxes.clone(),
+                open,
+                count,
+            });
+            if !heads.is_empty() {
+                block.rels.push(Rel::Family {
+                    parents: boxes,
+                    children: heads.into_iter().map(|(h, k)| (h + offset, k)).collect(),
+                });
+            }
         }
         (block, me)
     }
 
-    /// Adds `x`'s parents (and their siblings and ancestors) above `group`, whose boxes
-    /// `heads` are the parents' children in this drawing.
+    /// Adds the parents of `group`'s boxes `heads` (and their siblings and ancestors) above it.
     fn add_ancestors(
         &mut self,
         mut group: Block,
         heads: Vec<(usize, bool)>,
         parents: Vec<Id>,
         row: i32,
-        gens: u8,
         outer: Side,
     ) -> Block {
         let head_idx: Vec<usize> = heads.iter().map(|(h, _)| *h).collect();
@@ -553,17 +822,21 @@ impl Builder<'_> {
             .enumerate()
             .map(|(i, parent)| {
                 let side = if i == 0 { Side::Left } else { Side::Right };
-                let co_parent = parents.iter().copied().find(|p| p != parent);
-                Some(self.with_relatives(*parent, row, gens - 1, side, co_parent))
+                let role = if self.line.contains(parent) {
+                    Role::Ancestor
+                } else {
+                    Role::Collateral
+                };
+                Some(self.with_relatives(*parent, row, role, side, parents.clone()))
             })
             .collect();
-        // The group stays where it is (so the focus stays put). Each parent's side is placed as
-        // close to centred over the children as it can be without overlapping anything already
-        // placed, and only ever moves outwards: within the father's side of the family
-        // (`outer` Left) everything goes left of the children, within the mother's everything
-        // goes right, and at the focus person the father's side goes left and the mother's
-        // right. So nobody ends up between a couple, and their line to the children stays
-        // clear.
+        // The group stays where it is (so the home person stays put). Each parent's side is
+        // placed as close to centred over the children as it can be without overlapping
+        // anything already placed, and only ever moves outwards: within the father's side of
+        // the family (`outer` Left) everything goes left of the children, within the mother's
+        // everything goes right, and at the home person the father's side goes left and the
+        // mother's right. So nobody ends up between a couple, and their line to the children
+        // stays clear.
         let two = parents.len() == 2;
         let order: &[usize] = match (outer, two) {
             (_, false) => &[0],
@@ -590,12 +863,7 @@ impl Builder<'_> {
                 Side::Right => false,
                 Side::ByAge => i == 0,
             };
-            let dx = if leftwards {
-                (target - x).min(max_left_shift(&group, &b, row))
-            } else {
-                (target - x).max(min_right_shift(&group, &b, row))
-            };
-            b.shift(dx);
+            let dx = place_outward(&group, &mut b, row, target - x, leftwards);
             placed_x[i] = Some(x + dx);
             pidx[i] = idx + group.absorb(b);
         }
@@ -617,117 +885,53 @@ impl Builder<'_> {
         group
     }
 
-    /// An ancestor with their siblings beside them (on the outer `side`) and their own
-    /// ancestors above, `gens` more generations up.
+    /// Someone drawn beside a family they belong to (`skip`): an ancestor beside their partner
+    /// over their children, or a partner beside the person they are with. Their other partners
+    /// and children go on the outer `side`, then (when open) their siblings, with their parents
+    /// and further ancestors above.
     fn with_relatives(
         &mut self,
         person: Id,
         row: i32,
-        gens: u8,
+        role: Role,
         side: Side,
-        co_parent: Option<Id>,
+        skip: Vec<Id>,
     ) -> (Block, usize) {
-        let role = self.claim(person, Role::Ancestor);
-        let (mut core, me) = Block::single(person, row, role);
-        if role == Role::Ghost {
+        let (core, me) = self.down(person, row, role, Some(&skip), Some(side));
+        if core.boxes[me].role == Role::Ghost {
             return (core, me);
         }
-        if self.opts.others > 0 {
-            self.add_other_families(&mut core, me, person, row, side, co_parent);
-        }
-        self.siblings_and_parents(person, core, me, row, gens, side)
-    }
-
-    /// An ancestor's other partners (beside them, on the outer side) and their children with
-    /// those partners or alone: the half-siblings of the child below.
-    fn add_other_families(
-        &mut self,
-        core: &mut Block,
-        me: usize,
-        person: Id,
-        row: i32,
-        side: Side,
-        co_parent: Option<Id>,
-    ) {
-        let step = if side == Side::Left {
-            -(BOX_WIDTH + PARTNER_GAP)
-        } else {
-            BOX_WIDTH + PARTNER_GAP
-        };
-        let mut groups: Vec<(Option<usize>, Vec<Id>, f64)> = Vec::new();
-        let mut x = 0.0;
-        for (partner, current) in self.partners_of(person) {
-            if Some(partner) == co_parent {
-                continue;
-            }
-            x += step;
-            let prole = self.claim(partner, Role::Partner);
-            let idx = core.push(partner, x, row, prole);
-            core.rels.push(Rel::Couple {
-                a: me,
-                b: idx,
-                current,
-            });
-            groups.push((Some(idx), vec![person, partner], x));
-        }
-        if co_parent.is_some() {
-            groups.push((None, vec![person], 0.0));
-        }
-        groups.sort_by(|a, b| a.2.total_cmp(&b.2));
-        let depth = self.opts.others.saturating_sub(1);
-        let mut kids_block = Block::default();
-        let mut families = Vec::new();
-        for (pidx, parents, _) in groups {
-            let mut heads = Vec::new();
-            for (kid, kinship) in self.children_of(&parents) {
-                let (kb, head) = self.down(kid, row + 1, depth, Role::Collateral);
-                let offset = kids_block.append(kb, SIBLING_GAP);
-                heads.push((head + offset, kinship));
-            }
-            if !heads.is_empty() {
-                families.push((pidx, heads));
-            }
-        }
-        if kids_block.boxes.is_empty() {
-            return;
-        }
-        let unit: Vec<usize> = (0..core.boxes.len()).collect();
-        let heads: Vec<usize> = families
-            .iter()
-            .flat_map(|(_, h)| h.iter().map(|(i, _)| *i))
-            .collect();
-        kids_block.shift(core.centre_of(&unit) - kids_block.centre_of(&heads));
-        let offset = core.absorb(kids_block);
-        for (pidx, heads) in families {
-            core.rels.push(Rel::Family {
-                parents: [Some(me), pidx].into_iter().flatten().collect(),
-                children: heads.into_iter().map(|(h, k)| (h + offset, k)).collect(),
-            });
-        }
+        self.siblings_and_parents(person, core, me, row, side)
     }
 
     /// Lays out `person`'s siblings around `core` (which holds `person` at index `me`), then
-    /// their parents above if `gens` allows.
+    /// their parents above, when their parents are open.
     fn siblings_and_parents(
         &mut self,
         person: Id,
-        core: Block,
+        mut core: Block,
         me: usize,
         row: i32,
-        gens: u8,
         side: Side,
     ) -> (Block, usize) {
-        let Some((parents, kinship)) = self.primary_parents(person).filter(|_| gens > 0) else {
+        let Some((parents, kinship)) = self.primary_parents(person) else {
             return (core, me);
         };
-        let mut siblings: Vec<(Id, bool)> = if self.opts.others > 0 {
-            self.children_of(&parents)
-                .into_iter()
-                .filter(|(c, _)| *c != person)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let open = self.parents_open(person);
+        core.marks.push(Mark {
+            fold: Fold::Parents(person),
+            at: vec![me],
+            open,
+            count: parents.len(),
+        });
+        if !open {
+            return (core, me);
+        }
+        let mut siblings: Vec<(Id, bool)> = self
+            .children_of(&parents)
+            .into_iter()
+            .filter(|(c, _)| *c != person)
+            .collect();
         siblings.sort_by_key(|(c, _)| birth_key(&self.tree, *c));
         let my_key = birth_key(&self.tree, person);
         let (before, after): (Vec<_>, Vec<_>) = match side {
@@ -739,9 +943,8 @@ impl Builder<'_> {
         };
         let mut group = Block::default();
         let mut heads = Vec::new();
-        let depth = self.opts.others.saturating_sub(1);
         for (sib, k) in &before {
-            let (b, h) = self.down(*sib, row, depth, Role::Collateral);
+            let (b, h) = self.down(*sib, row, Role::Collateral, None, None);
             let off = group.append(b, SIBLING_GAP);
             heads.push((h + off, *k));
         }
@@ -749,13 +952,51 @@ impl Builder<'_> {
         let me = me + off;
         heads.push((me, kinship));
         for (sib, k) in &after {
-            let (b, h) = self.down(*sib, row, depth, Role::Collateral);
+            let (b, h) = self.down(*sib, row, Role::Collateral, None, None);
             let off = group.append(b, SIBLING_GAP);
             heads.push((h + off, *k));
         }
-        let block = self.add_ancestors(group, heads, parents, row - 1, gens, side);
+        let block = self.add_ancestors(group, heads, parents, row - 1, side);
         (block, me)
     }
+}
+
+/// The shift of `b`, nearest to `target` (as an absolute x of its first box's row extent) that
+/// keeps it clear of `placed` on every shared row, by the partner gap on `couple_row`.
+fn nearest_free(placed: &Block, b: &Block, target: f64, couple_row: i32) -> f64 {
+    // `target` is where b's own origin (its box 0) should go.
+    let want = target - b.boxes.first().map_or(0.0, |p| p.x);
+    let clear = |dx: f64| {
+        b.contour.iter().all(|(row, (l, r))| {
+            placed.contour.get(row).is_none_or(|(pl, pr)| {
+                let gap = gap_on(*row, couple_row);
+                r + dx + gap <= pl + 0.001 || l + dx >= pr + gap - 0.001
+            })
+        })
+    };
+    if clear(want) {
+        return want;
+    }
+    // Otherwise just clear of something on a shared row, on whichever side is nearest.
+    let mut candidates: Vec<f64> = b
+        .contour
+        .iter()
+        .flat_map(|(row, (l, r))| {
+            let gap = gap_on(*row, couple_row);
+            placed
+                .contour
+                .values()
+                .flat_map(move |(pl, pr)| [pl - gap - r, pr + gap - l])
+        })
+        .filter(|dx| clear(*dx))
+        .collect();
+    candidates.sort_by(|a, b| {
+        (a - want)
+            .abs()
+            .total_cmp(&(b - want).abs())
+            .then(a.total_cmp(b))
+    });
+    candidates.first().copied().unwrap_or(want)
 }
 
 /// The gap between two blocks on `row`: the partner gap on `couple_row`, where a family's two
@@ -769,9 +1010,41 @@ fn gap_on(row: i32, couple_row: i32) -> f64 {
 }
 
 /// The largest shift of `b` that keeps it left of `placed` on every shared row.
-fn max_left_shift(placed: &Block, b: &Block, couple_row: i32) -> f64 {
+/// Moves `b` beside `placed`, only ever outwards (left when `leftwards`): its row `row` as near
+/// `target` (a shift) as the contours allow, then the rows above it and the rows below it
+/// separately, each as far out as they must go to clear `placed`. So a couple stays side by
+/// side, and the families above and below them route their lines around instead of pushing
+/// them apart. Returns the shift of row `row`.
+fn place_outward(placed: &Block, b: &mut Block, row: i32, target: f64, leftwards: bool) -> f64 {
+    let dx = if leftwards {
+        target.min(max_left_shift_rows(placed, b, row, |r| r == row))
+    } else {
+        target.max(min_right_shift_rows(placed, b, row, |r| r == row))
+    };
+    b.shift(dx);
+    for part in [|r: i32, row: i32| r < row, |r: i32, row: i32| r > row] {
+        let rows = |r: i32| part(r, row);
+        let more = if leftwards {
+            max_left_shift_rows(placed, b, row, rows).min(0.0)
+        } else {
+            min_right_shift_rows(placed, b, row, rows).max(0.0)
+        };
+        b.shift_rows(rows, more);
+    }
+    dx
+}
+
+/// The largest shift of `b` that keeps it left of `placed` on every shared row that `rows`
+/// picks.
+fn max_left_shift_rows(
+    placed: &Block,
+    b: &Block,
+    couple_row: i32,
+    rows: impl Fn(i32) -> bool,
+) -> f64 {
     b.contour
         .iter()
+        .filter(|(row, _)| rows(**row))
         .filter_map(|(row, (_, right))| {
             placed
                 .contour
@@ -781,10 +1054,17 @@ fn max_left_shift(placed: &Block, b: &Block, couple_row: i32) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-/// The smallest shift of `b` that keeps it right of `placed` on every shared row.
-fn min_right_shift(placed: &Block, b: &Block, couple_row: i32) -> f64 {
+/// The smallest shift of `b` that keeps it right of `placed` on every shared row that `rows`
+/// picks.
+fn min_right_shift_rows(
+    placed: &Block,
+    b: &Block,
+    couple_row: i32,
+    rows: impl Fn(i32) -> bool,
+) -> f64 {
     b.contour
         .iter()
+        .filter(|(row, _)| rows(**row))
         .filter_map(|(row, (left, _))| {
             placed
                 .contour
@@ -899,23 +1179,112 @@ pub fn years(p: &Person) -> String {
     }
 }
 
-/// Lays out the tree around `focus`. Returns an empty layout if `focus` doesn't exist.
-pub fn layout(tree: &Tree, focus: Id, opts: &LayoutOptions) -> Layout {
-    if tree.person(focus).is_none() {
+/// Lays out the whole family around the `home` person, as far as `folds` allow (`layout.md`).
+/// Returns an empty layout if `home` doesn't exist.
+pub fn layout(tree: &Tree, home: Id, folds: &Folds, opts: &LayoutOptions) -> Layout {
+    if tree.person(home).is_none() {
         return Layout::default();
     }
     let mut builder = Builder {
         tree: Index::new(tree),
-        opts: *opts,
+        folds,
+        line: BTreeSet::new(),
         placed: BTreeSet::new(),
         ghosts: Vec::new(),
     };
-    let (core, me) = builder.down(focus, 0, opts.children, Role::Focus);
-    let (block, _) = builder.siblings_and_parents(focus, core, me, 0, opts.parents, Side::ByAge);
-    finish(tree, focus, opts, block)
+    let mut todo = vec![home];
+    while let Some(p) = todo.pop() {
+        if builder.line.insert(p) {
+            todo.extend(
+                builder
+                    .primary_parents(p)
+                    .map(|(ps, _)| ps)
+                    .unwrap_or_default(),
+            );
+        }
+    }
+    let (core, me) = builder.down(home, 0, Role::Home, None, None);
+    let (block, _) = builder.siblings_and_parents(home, core, me, 0, Side::ByAge);
+    finish(tree, home, opts, block)
 }
 
-fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout {
+/// Opens the folds between the drawing and `person`, for search and pickers (`layout.md`,
+/// "Folds"). Returns whether they are drawn now. When they can't be reached by opening folds,
+/// `folds` is left as it was.
+pub fn reveal(tree: &Tree, home: Id, folds: &mut Folds, person: Id) -> bool {
+    if tree.person(person).is_none() {
+        return false;
+    }
+    let index = Index::new(tree);
+    let primary = |child: Id| -> Vec<Id> {
+        index
+            .parent_sets_of(child)
+            .first()
+            .map(|(_, s)| s.parents.clone())
+            .unwrap_or_default()
+    };
+    let mut trial = folds.clone();
+    // Each round opens one fold, one step nearer to them.
+    for _ in 0..tree.people.len() + 1 {
+        let l = layout(tree, home, &trial, &LayoutOptions::default());
+        let drawn: BTreeSet<Id> = l
+            .boxes
+            .iter()
+            .filter(|b| b.role != Role::Ghost)
+            .map(|b| b.person)
+            .collect();
+        if drawn.contains(&person) {
+            *folds = trial;
+            return true;
+        }
+        // Search outwards from them for the nearest drawn relative; `towards[x]` is the next
+        // person on the way from x back to them.
+        let mut towards: BTreeMap<Id, Id> = BTreeMap::new();
+        let mut queue = std::collections::VecDeque::from([person]);
+        let mut seen = BTreeSet::from([person]);
+        let mut step = None;
+        while let Some(x) = queue.pop_front() {
+            if drawn.contains(&x) {
+                step = Some((x, towards[&x]));
+                break;
+            }
+            let mut next = primary(x);
+            next.extend(
+                index
+                    .child_sets_of(x)
+                    .into_iter()
+                    .filter_map(|(_, s)| s.child.filter(|c| primary(*c) == s.parents)),
+            );
+            next.extend(
+                index
+                    .partnerships_of(x)
+                    .into_iter()
+                    .filter_map(|(_, p)| p.other(x)),
+            );
+            for n in next {
+                if tree.person(n).is_some() && seen.insert(n) {
+                    towards.insert(n, x);
+                    queue.push_back(n);
+                }
+            }
+        }
+        let Some((from, to)) = step else { return false };
+        let fold = if primary(to).contains(&from) {
+            Fold::children(&primary(to))
+        } else if primary(from).contains(&to) {
+            Fold::Parents(from)
+        } else {
+            return false; // a partner who isn't drawn beside them
+        };
+        match l.toggles.iter().find(|t| t.fold == fold) {
+            Some(t) if !t.open => trial.set(fold, true),
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn finish(tree: &Tree, home: Id, opts: &LayoutOptions, block: Block) -> Layout {
     let index = Index::new(tree);
     let height = if opts.show_labels {
         BOX_HEIGHT_WITH_LABEL
@@ -925,10 +1294,8 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
     let min_x = block.contour.values().map(|c| c.0).fold(f64::MAX, f64::min);
     let min_row = block.contour.keys().next().copied().unwrap_or(0);
     let row_y = |row: i32| f64::from(row - min_row) * (height + GENERATION_GAP);
-    // Labels describe everyone from the tree's point of view ("me", else the starting person),
-    // whoever is focused.
-    let viewer = tree.perspective().unwrap_or(focus);
-    let relations = opts.show_labels.then(|| Relations::new(tree, viewer));
+    // Labels describe everyone from the home person's point of view.
+    let relations = opts.show_labels.then(|| Relations::new(tree, home));
 
     let boxes: Vec<PersonBox> = block
         .boxes
@@ -972,6 +1339,24 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
     // Child lines, family by family, drawn once every rail can be placed.
     let mut pending: Vec<Sibship> = Vec::new();
     let mid_y = |b: &PersonBox| b.y + b.height / 2.0;
+    // Where a family's child line leaves the parents: between a couple side by side, else
+    // under the middle of them.
+    let drop_of = |parents: &[usize]| match parents {
+        [p] => Some((boxes[*p].x + BOX_WIDTH / 2.0, boxes[*p].y + height)),
+        [p, q] => {
+            let (l, r) = if boxes[*p].x < boxes[*q].x {
+                (&boxes[*p], &boxes[*q])
+            } else {
+                (&boxes[*q], &boxes[*p])
+            };
+            let adjacent = clear_between(&boxes, l, r);
+            let x = (l.x + l.width + r.x) / 2.0;
+            Some((x, if adjacent { mid_y(l) } else { l.y + height }))
+        }
+        _ => None,
+    };
+    // Where each child's line comes into the top of their box.
+    let mut entry_x: BTreeMap<usize, f64> = BTreeMap::new();
     for rel in &block.rels {
         match rel {
             Rel::Couple { a, b, current } => {
@@ -997,19 +1382,8 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
                 lines.push(Connector { kind, points });
             }
             Rel::Family { parents, children } => {
-                let (ax, ay) = match parents.as_slice() {
-                    [p] => (boxes[*p].x + BOX_WIDTH / 2.0, boxes[*p].y + height),
-                    [p, q] => {
-                        let (l, r) = if boxes[*p].x < boxes[*q].x {
-                            (&boxes[*p], &boxes[*q])
-                        } else {
-                            (&boxes[*q], &boxes[*p])
-                        };
-                        let adjacent = clear_between(&boxes, l, r);
-                        let x = (l.x + l.width + r.x) / 2.0;
-                        (x, if adjacent { mid_y(l) } else { l.y + height })
-                    }
-                    _ => continue,
+                let Some((ax, ay)) = drop_of(parents) else {
+                    continue;
                 };
                 let child_top = children
                     .iter()
@@ -1020,9 +1394,14 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
                     let xs: Vec<f64> = children
                         .iter()
                         .filter(|(_, k)| *k == group)
-                        .map(|(c, _)| boxes[*c].x + BOX_WIDTH / 2.0)
-                        // A child just off the drop joins it straight down, inside their box.
-                        .map(|x| if (x - ax).abs() <= SNAP { ax } else { x })
+                        .map(|(c, _)| {
+                            let x = boxes[*c].x + BOX_WIDTH / 2.0;
+                            // A child just off the drop joins it straight down, inside their
+                            // box.
+                            let x = if (x - ax).abs() <= SNAP { ax } else { x };
+                            entry_x.insert(*c, x);
+                            x
+                        })
                         .collect();
                     if xs.is_empty() {
                         continue;
@@ -1050,7 +1429,8 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
     for s in pending {
         let row = drawn.entry(s.child_top.round() as i64).or_default();
         let near = row.near(s.lo - SIBLING_GAP, s.hi + SIBLING_GAP);
-        let rail = [0.0, -8.0, 8.0, -16.0, 16.0]
+        // Not 16 above or below: that is where the fold toggles sit.
+        let rail = [0.0, -8.0, 8.0]
             .iter()
             .map(|d| s.base + d)
             .min_by_key(|&y| near.conflicts(&s.segments(y)))
@@ -1083,10 +1463,13 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
                     let (px, py) = (pbox.x + BOX_WIDTH / 2.0, pbox.y + height);
                     let (cx, cy) = (cbox.x + BOX_WIDTH / 2.0, cbox.y);
                     let mid = (py + cy) / 2.0;
-                    lines.push(Connector {
-                        kind,
-                        points: vec![(px, py), (px, mid), (cx, mid), (cx, cy)],
-                    });
+                    // Nearly in line: straight down (still inside the parent's box), no kink.
+                    let points = if (px - cx).abs() <= SNAP {
+                        vec![(cx, py), (cx, cy)]
+                    } else {
+                        vec![(px, py), (px, mid), (cx, mid), (cx, cy)]
+                    };
+                    lines.push(Connector { kind, points });
                 }
             }
         }
@@ -1105,11 +1488,64 @@ fn finish(tree: &Tree, focus: Id, opts: &LayoutOptions, block: Block) -> Layout 
         }
     }
 
+    // Fold toggles: a family's just under where its child line leaves the parents, a person's
+    // parents' on the line into the top of their box.
+    let r = TOGGLE_SIZE / 2.0;
+    let mut toggles: Vec<Toggle> = block
+        .marks
+        .iter()
+        .filter_map(|m| {
+            let (x, y) = match m.fold {
+                Fold::Children(_) => {
+                    let (x, _) = drop_of(&m.at)?;
+                    (x, boxes[m.at[0]].y + height + r + 1.0)
+                }
+                Fold::Parents(_) => {
+                    let b = &boxes[m.at[0]];
+                    let x = entry_x
+                        .get(&m.at[0])
+                        .copied()
+                        .unwrap_or(b.x + BOX_WIDTH / 2.0);
+                    (x, b.y - r - 1.0)
+                }
+            };
+            Some(Toggle {
+                fold: m.fold.clone(),
+                x,
+                y,
+                open: m.open,
+                count: m.count,
+                person: boxes[m.at[0]].person,
+            })
+        })
+        .collect();
+    toggles.sort_by(|a, b| a.fold.cmp(&b.fold));
+    toggles.dedup_by(|a, b| a.fold == b.fold);
+
+    // Make room for toggles above the top row.
+    let mut boxes = boxes;
+    let top = toggles.iter().map(|t| t.y - r).fold(0.0, f64::min);
+    if top < 0.0 {
+        for b in &mut boxes {
+            b.y -= top;
+        }
+        for l in &mut lines {
+            for p in &mut l.points {
+                p.1 -= top;
+            }
+        }
+        for t in &mut toggles {
+            t.y -= top;
+        }
+    }
+
     let width = boxes.iter().map(|b| b.x + b.width).fold(0.0, f64::max);
     let height_total = boxes.iter().map(|b| b.y + b.height).fold(0.0, f64::max);
+    let height_total = toggles.iter().map(|t| t.y + r).fold(height_total, f64::max);
     Layout {
         boxes,
         lines,
+        toggles,
         width,
         height: height_total,
         show_photos: opts.show_photos,

@@ -3,8 +3,8 @@
 use std::fmt::Write;
 
 use crate::file::Document;
+use crate::layout::{DOVE_SIZE, PHOTO_SIZE, PHOTO_SPACE, PersonBox, dove_svg};
 use crate::layout::{Layout, Role};
-use crate::layout::{PHOTO_SIZE, PHOTO_SPACE, PersonBox};
 
 const PAD: f64 = 24.0;
 
@@ -66,12 +66,12 @@ pub fn render(layout: &Layout, document: Option<&Document>) -> String {
 
     for b in &layout.boxes {
         let (stroke, sw) = match b.role {
-            Role::Focus => ("#222", 3.0),
+            Role::Home => ("#222", 3.0),
             Role::Ghost => ("#aaa", 1.0),
             _ => ("#777", 1.0),
         };
         let opacity = if b.role == Role::Ghost { 0.55 } else { 1.0 };
-        let text = if b.deceased { "#555" } else { "#111" };
+        let text = "#111";
         let cx = b.x + b.width / 2.0;
         let _ = writeln!(
             s,
@@ -81,7 +81,7 @@ pub fn render(layout: &Layout, document: Option<&Document>) -> String {
             b.y,
             b.width,
             b.height,
-            b.shade(b.fill.light_rgb()),
+            b.fill.light_rgb(),
         );
         let mut y = b.y + 22.0;
         if layout.show_photos {
@@ -101,13 +101,36 @@ pub fn render(layout: &Layout, document: Option<&Document>) -> String {
                     || (b.unnamed
                         && (std::ptr::eq(t, &b.names[0]) || std::ptr::eq(t, &b.names[1])));
                 let style = if hint { r#" font-style="italic""# } else { "" };
+                let width = if std::ptr::eq(t, &b.names[0]) || std::ptr::eq(t, &b.names[1]) {
+                    b.text_width(layout.show_photos)
+                } else {
+                    b.width - 12.0
+                };
                 let _ = writeln!(
                     s,
                     r#"<text x="{cx}" y="{y}" font-size="{size}" font-weight="{weight}" text-anchor="middle" fill="{text}"{style}>{}</text>"#,
-                    escape(&fit(t, b.width - 12.0, size))
+                    escape(&fit(t, width, size))
                 );
             }
             y += size + 4.0;
+        }
+        // Deceased people get a dove, in the corner or as a badge on the photo (`layout.md`).
+        if let Some((dx, dy, badge)) = b.dove(layout.show_photos) {
+            if badge {
+                let _ = writeln!(
+                    s,
+                    r##"<circle cx="{}" cy="{}" r="{}" fill="#{:06x}" stroke="#777" stroke-width="1"/>"##,
+                    dx + DOVE_SIZE / 2.0,
+                    dy + DOVE_SIZE / 2.0,
+                    DOVE_SIZE / 2.0 + 3.0,
+                    b.fill.light_rgb(),
+                );
+            }
+            let _ = writeln!(
+                s,
+                r##"<path d="{}" fill="#555"/>"##,
+                dove_svg(dx, dy, DOVE_SIZE)
+            );
         }
         s.push_str("</g>\n");
     }

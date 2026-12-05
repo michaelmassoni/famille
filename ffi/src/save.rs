@@ -218,7 +218,7 @@ mod tests {
         let dir = tempdir();
         let root = Some(dir.to_string_lossy().into_owned());
         let a = Session::create("Family".into(), root.clone());
-        let me = a.start_person().unwrap();
+        let me = a.home_person().unwrap();
         a.set_text(me.clone(), TextField::Given, "Jane".into())
             .unwrap();
         assert!(a.history().unsaved);

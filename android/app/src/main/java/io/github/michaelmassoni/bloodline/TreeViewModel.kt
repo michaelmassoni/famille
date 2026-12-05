@@ -16,7 +16,9 @@ import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.michaelmassoni.bloodline.core.BloodlineException
+import io.github.michaelmassoni.bloodline.core.BoxRole
 import io.github.michaelmassoni.bloodline.core.ConflictInfo
+import io.github.michaelmassoni.bloodline.core.FoldToggle
 import io.github.michaelmassoni.bloodline.core.History
 import io.github.michaelmassoni.bloodline.core.LayoutOptions
 import io.github.michaelmassoni.bloodline.core.ListedPerson
@@ -26,6 +28,7 @@ import io.github.michaelmassoni.bloodline.core.SaveStep
 import io.github.michaelmassoni.bloodline.core.Session
 import io.github.michaelmassoni.bloodline.core.SyncResult
 import io.github.michaelmassoni.bloodline.core.TreeLayout
+import io.github.michaelmassoni.bloodline.core.setFold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -49,14 +52,23 @@ data class TreeState(
     /** Whether Android lets the app write to the file (not always so for files from other apps). */
     val canWrite: Boolean = true,
     val issues: List<String> = emptyList(),
+    /** The selected person, outlined on the tree and shown in the sheet. */
     val focus: String? = null,
+    /** The home person, whom the tree is drawn around (`format.md`). */
+    val home: String? = null,
     val layout: TreeLayout? = null,
-    /** The focused person, for the sheet under the tree. */
+    /** Whose box stays still on screen when [layout] changes (a pressed toggle, a new home). */
+    val anchor: String? = null,
+    /** A request to bring someone into the middle of the screen. */
+    val centre: Centre? = null,
+    /** The selected person, for the sheet under the tree. */
     val focused: PersonDetails? = null,
     val photos: Map<String, ImageBitmap> = emptyMap(),
     val history: History? = null,
     /** A short message for the snackbar. */
     val message: String? = null,
+    /** Someone the drawing can't reach by opening folds: offer to make them the home person. */
+    val offerHome: String? = null,
     /** Changes from another device that clash with this device's: the user picks per field. */
     val conflicts: List<ConflictInfo>? = null,
     /** Why the last save failed, until a save succeeds. */
@@ -66,6 +78,9 @@ data class TreeState(
 ) {
     val editable get() = layout != null && !readOnly && canWrite
 }
+
+/** Centre the tree on [person]; [n] tells repeated requests apart. */
+data class Centre(val person: String, val n: Long)
 
 /** A tree the app can reopen: one the user picked or created and can still read. */
 data class RecentTree(val uri: Uri, val name: String, val file: String, val location: String)
@@ -103,6 +118,10 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     private var session: Session? = null
     private var file: Uri? = null
     private var options: LayoutOptions? = null
+
+    /** This device's folds for the open tree (`layout.md`, "Folds"), kept in prefs by file. */
+    private var folds: List<String> = emptyList()
+    private var centres = 0L
     private var saveJob: Job? = null
 
     private val _state = MutableStateFlow(TreeState())
@@ -164,7 +183,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             remember(uri)
             load(s, uri)
             if (!save()) return@launch
-            s.startPerson()?.let { show(it, fresh = true) }
+            s.homePerson()?.let { show(it, fresh = true) }
         }
     }
 
@@ -174,6 +193,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             session = s
             file = uri
             options = s.defaultOptions()
+            folds = prefs.getString(FOLDS + uri, null)?.lines()?.filter { it.isNotBlank() }.orEmpty()
         }
         _pages.value = listOf(Page.Tree)
         _state.value = TreeState(
@@ -181,7 +201,8 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             readOnly = s.isReadOnly(),
             canWrite = canWrite(uri),
             issues = s.issues(),
-            focus = s.startPerson(),
+            focus = s.homePerson(),
+            home = s.homePerson(),
             file = uri,
         )
         note(uri, s.treeName())
@@ -375,25 +396,86 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Navigation -----------------------------------------------------------------------
 
-    /** Redraws the tree around [person]. */
+    /**
+     * Selects [person]: their box is outlined and the sheet shows them; the drawing stays as it
+     * is. Someone folded away is revealed first, and the tree centres on them.
+     */
     fun focus(person: String) {
-        _state.update { it.copy(focus = person) }
-        viewModelScope.launch { withContext(core) { refresh() } }
+        viewModelScope.launch {
+            if (!reveal(person)) return@launch
+            _state.update { it.copy(focus = person) }
+            withContext(core) { refresh() }
+        }
     }
 
-    /** Back to the person the tree opens on. */
+    /** Back to the home person, in the middle of the screen. */
     fun goHome() {
         _pages.value = listOf(Page.Tree)
-        session?.startPerson()?.let(::focus)
+        session?.homePerson()?.let { show(it, open = false) }
     }
 
-    /** Opens a person's details (and centres the tree on them). */
-    fun show(person: String, fresh: Boolean = false) {
-        _state.update { it.copy(focus = person) }
-        _pages.update { stack ->
-            stack.filter { it is Page.Tree } + Page.Person(person, fresh)
+    /** Selects a person, opens their details unless [open] is false, and centres the tree on them. */
+    fun show(person: String, fresh: Boolean = false, open: Boolean = true) {
+        viewModelScope.launch {
+            if (!reveal(person)) return@launch
+            _state.update { it.copy(focus = person, centre = Centre(person, ++centres)) }
+            if (open) {
+                _pages.update { stack -> stack.filter { it is Page.Tree } + Page.Person(person, fresh) }
+            }
+            withContext(core) { refresh() }
         }
-        viewModelScope.launch { withContext(core) { refresh() } }
+    }
+
+    /**
+     * Makes sure [person] is drawn, opening folds if they are folded away. When they can't be
+     * reached that way, offers to make them the home person and returns false.
+     */
+    private suspend fun reveal(person: String): Boolean = withContext(core) {
+        val s = session ?: return@withContext false
+        val home = s.homePerson() ?: return@withContext false
+        if (_state.value.layout?.boxes?.any { it.person == person && it.role != BoxRole.GHOST } == true) {
+            return@withContext true
+        }
+        val opened = runCatching { s.reveal(home, folds, person) }.getOrNull()
+        if (opened == null) {
+            _state.update { it.copy(offerHome = person) }
+            return@withContext false
+        }
+        setFolds(opened)
+        true
+    }
+
+    /** A fold toggle was pressed: fold or open that branch, keeping its box still on screen. */
+    fun toggle(t: FoldToggle) {
+        viewModelScope.launch {
+            withContext(core) {
+                setFolds(setFold(folds, t.key, !t.open))
+                refresh(anchor = t.person)
+            }
+        }
+    }
+
+    /** Makes [person] the home person: the tree is drawn around them and labels word from them. */
+    fun makeHome(person: String) {
+        _state.update { it.copy(offerHome = null) }
+        viewModelScope.launch {
+            withContext(core) {
+                val s = session ?: return@withContext
+                runCatching { s.setHome(person) }.onFailure { e -> post(message(e)) }
+                _state.update { it.copy(focus = person) }
+                refresh(anchor = person)
+            }
+            // Someone who wasn't drawn before is brought into view.
+            _state.update { it.copy(centre = Centre(person, ++centres)) }
+            scheduleSave()
+        }
+    }
+
+    fun offerHomeShown() = _state.update { it.copy(offerHome = null) }
+
+    private fun setFolds(new: List<String>) {
+        folds = new
+        file?.let { uri -> prefs.edit { putString(FOLDS + uri, new.joinToString("\n")) } }
     }
 
     fun pick(kind: PickKind, person: String? = null) {
@@ -499,20 +581,24 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun post(text: String) = _state.update { it.copy(message = text) }
 
-    /** Lays the tree out again and reloads what the open pages show. Runs on [core]. */
-    private fun refresh() {
+    /**
+     * Lays the tree out again around the home person and reloads what the open pages show,
+     * keeping [anchor]'s box still on screen. Runs on [core].
+     */
+    private fun refresh(anchor: String? = null) {
         val s = session ?: return
         val opts = options ?: return
+        val home = s.homePerson()
         var focus = _state.value.focus
-        if (focus == null || !s.hasPerson(focus)) focus = s.startPerson()
-        if (focus == null) {
+        if (focus == null || !s.hasPerson(focus)) focus = home
+        if (focus == null || home == null) {
             _state.update { it.copy(loading = false, layout = null, focused = null) }
             return
         }
         // A person page whose person was deleted (or undone away) closes.
         _pages.update { stack -> stack.filter { it !is Page.Person || s.hasPerson(it.id) } }
         val result = runCatching {
-            val layout = s.layout(focus, opts)
+            val layout = s.layout(home, opts, folds)
             val focused = s.details(focus)
             val photos = loadPhotos(s, layout, listOfNotNull(focused.photo), _state.value.photos)
             _state.update {
@@ -520,7 +606,9 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                     loading = false,
                     name = s.treeName(),
                     focus = focus,
+                    home = home,
                     layout = layout,
+                    anchor = anchor,
                     focused = focused,
                     photos = photos,
                     history = s.history(),
@@ -544,6 +632,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val LAST_FILE = "last-file"
         private const val RECENT = "recent-files"
+        private const val FOLDS = "folds:"
         private const val MAX_RECENT = 10
         private const val SAVE_DELAY_MS = 1500L
 

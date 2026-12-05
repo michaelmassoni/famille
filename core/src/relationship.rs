@@ -524,7 +524,7 @@ fn ancestor_word(n: u32, base: &str) -> String {
 fn blood_word(tree: &Tree, t: Id, up: u32, down: u32, twin: bool) -> String {
     let g = |f: &str, m: &str, n: &str| gendered(tree, t, f, m, n);
     match (up, down) {
-        (0, 0) => "you".into(),
+        (0, 0) => "home".into(),
         (0, d) => ancestor_word(d, &g("daughter", "son", "child")),
         (u, 0) => ancestor_word(u, &g("mother", "father", "parent")),
         (1, 1) if twin => format!("twin {}", g("sister", "brother", ""))
@@ -599,11 +599,11 @@ fn figure_word(tree: &Tree, t: Id, kind: ParentKind, description: &str, parent: 
     }
 }
 
-/// English wording of a relationship, from the focus person's point of view.
+/// English wording of a relationship, from the home person's point of view.
 pub fn describe(tree: &Tree, focus: Id, rel: &Relationship, target: Id) -> String {
     let g = |f: &str, m: &str, n: &str| gendered(tree, target, f, m, n);
     match rel {
-        Relationship::Myself => "you".into(),
+        Relationship::Myself => "home".into(),
         Relationship::Blood {
             up,
             down,

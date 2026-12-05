@@ -263,8 +263,14 @@ and recent files.
 }
 ```
 
-- `defaultFocus` is who the tree opens on and "Back to start" returns to. `me` is the person
-  relationship labels are worded from when no one else is focused ("my cousin").
+- `defaultFocus` is the **home person**: the tree is drawn around them, Home returns to them, and
+  relationship labels are worded from their point of view (`layout.md`, `relationships.md`).
+  Apps set it with "Make home person".
+- `me` is from before the home person (when "This is me" and the starting person were separate).
+  Apps no longer read it except as the home person when `defaultFocus` is missing, and setting
+  the home person sets `me` to the same person, so older versions word labels the same way.
+- `generations` was the depth of the old partial view. It is no longer used; like any key, it is
+  kept as it is.
 - `names.show`: `now`, `birth`, `nowAndBirth` or `birthAndNow`. How names and `colourBy` change the
   boxes is in `layout.md` ("Names and colours").
 - `colourBy`: `gender`, `living`, `colour` (the person's colour label) or `none`.

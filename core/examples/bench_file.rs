@@ -2,7 +2,7 @@
 //! `cargo run --release -p bloodline-core --example bench_file -- <file.bloodline>`
 use bloodline_core::{
     file,
-    layout::{LayoutOptions, layout},
+    layout::{Folds, LayoutOptions, layout},
     relationship::Relations,
 };
 use std::time::Instant;
@@ -21,7 +21,7 @@ fn main() {
         let mut worst = (0.0, 0);
         for &p in &people {
             let s = Instant::now();
-            let l = layout(&tree, p, &opts);
+            let l = layout(&tree, p, &Folds::default(), &opts);
             let ms = s.elapsed().as_secs_f64() * 1000.0;
             if ms > worst.0 {
                 worst = (ms, l.boxes.len());
@@ -35,7 +35,7 @@ fn main() {
             worst.1
         );
     }
-    let me = tree.perspective().unwrap();
+    let me = tree.home().unwrap();
     let t = Instant::now();
     let r = Relations::new(&tree, me);
     for &p in &people {

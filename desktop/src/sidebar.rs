@@ -54,10 +54,15 @@ pub fn update_header(slot: &adw::Bin, tree: &Tree, focus: Id) {
     }
 }
 
-/// Puts the cursor in the first name field (after adding a person).
+/// Opens the form and puts the cursor in the first name field (after adding a person).
 pub fn focus_first_field(slot: &adw::Bin) {
     let slot = slot.clone();
     glib::idle_add_local_once(move || {
+        if let Some(root) = slot.child()
+            && let Some(b) = find(&root, "sidebar-edit-button").and_downcast::<gtk::ToggleButton>()
+        {
+            b.set_active(true);
+        }
         if let Some(root) = slot.child()
             && let Some(w) = find(&root, "first-field")
         {
@@ -246,8 +251,10 @@ pub struct Sidebar {
     notes_loaded: Loaded,
     /// Partners, parents and custom fields: rebuilt for each person.
     dynamic: gtk::Box,
-    start: adw::ButtonRow,
-    me: adw::ButtonRow,
+    /// The read-only details, rebuilt for each person.
+    view: gtk::Box,
+    edit_button: gtk::ToggleButton,
+    home: gtk::Button,
     person: Rc<Cell<Option<Id>>>,
 }
 
@@ -297,7 +304,32 @@ impl Sidebar {
         });
         photo_buttons.append(&choose_photo);
         photo_buttons.append(&remove_photo);
+        photo_buttons.set_widget_name("sidebar-photo-buttons");
+        photo_buttons.set_visible(false);
         text.append(&photo_buttons);
+        // Edit opens the form; the home button draws the tree around this person.
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let edit_button = gtk::ToggleButton::builder()
+            .label("Edit")
+            .name("sidebar-edit-button")
+            .tooltip_text("Edit all their details")
+            .build();
+        let home = gtk::Button::builder()
+            .icon_name("go-home-symbolic")
+            .tooltip_text(
+                "Make Home Person: draw the tree around them and word relationships from them",
+            )
+            .build();
+        home.add_css_class("flat");
+        let (w, p) = (Rc::downgrade(ui), person.clone());
+        home.connect_clicked(move |_| {
+            if let (Some(ui), Some(id)) = (w.upgrade(), p.get()) {
+                ui.make_home(id);
+            }
+        });
+        actions.append(&edit_button);
+        actions.append(&home);
+        text.append(&actions);
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         header.append(&avatar);
         header.append(&text);
@@ -378,6 +410,21 @@ impl Sidebar {
         root.append(&add_label);
         root.append(&grid);
 
+        // Below: what is known, read only (`describe::facts`), or the form, after Edit.
+        let view = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(18)
+            .name("sidebar-view")
+            .build();
+        let edit = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(18)
+            .name("sidebar-edit")
+            .visible(false)
+            .build();
+        root.append(&view);
+        root.append(&edit);
+
         let mut fields = Vec::new();
         // Name.
         let names = group("Name");
@@ -404,7 +451,7 @@ impl Sidebar {
             fields.push(f);
         }
         fields[0].row.set_widget_name("first-field");
-        root.append(&names);
+        edit.append(&names);
 
         // Life.
         let life = group("Life");
@@ -473,11 +520,11 @@ impl Sidebar {
             death_rows.push(f.row.clone().upcast());
             fields.push(f);
         }
-        root.append(&life);
+        edit.append(&life);
 
         // Partners, parents and custom fields go here, per person.
         let dynamic = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        root.append(&dynamic);
+        edit.append(&dynamic);
 
         // Contact.
         let contact = group("Contact");
@@ -517,7 +564,7 @@ impl Sidebar {
         );
         contact.add(&address.row);
         fields.push(address);
-        root.append(&contact);
+        edit.append(&contact);
 
         // Biography.
         let bio = group("Biography");
@@ -540,7 +587,7 @@ impl Sidebar {
             bio.add(&f.row);
             fields.push(f);
         }
-        root.append(&bio);
+        edit.append(&bio);
 
         let notes_group = group("Notes");
         let notes = gtk::TextView::builder()
@@ -577,7 +624,7 @@ impl Sidebar {
         });
         notes.add_controller(focus);
         notes_group.add(&frame);
-        root.append(&notes_group);
+        edit.append(&notes_group);
 
         // More actions.
         let more = group("");
@@ -605,30 +652,6 @@ impl Sidebar {
             }
         });
         more.add(&colour);
-        let start = adw::ButtonRow::new();
-        let (w, p) = (Rc::downgrade(ui), person.clone());
-        start.connect_activated(move |_| {
-            if let (Some(ui), Some(id)) = (w.upgrade(), p.get()) {
-                let Some(mut s) = ui.with_tree(|t| t.settings.clone()) else {
-                    return;
-                };
-                s.default_focus = Some(id);
-                ui.edit(true, |e| e.update_settings(s));
-            }
-        });
-        more.add(&start);
-        let me = adw::ButtonRow::new();
-        let (w, p) = (Rc::downgrade(ui), person.clone());
-        me.connect_activated(move |_| {
-            if let (Some(ui), Some(id)) = (w.upgrade(), p.get()) {
-                let Some(mut s) = ui.with_tree(|t| t.settings.clone()) else {
-                    return;
-                };
-                s.me = Some(id);
-                ui.edit(true, |e| e.update_settings(s));
-            }
-        });
-        more.add(&me);
         let delete = adw::ButtonRow::builder().title("Delete Person…").build();
         delete.add_css_class("destructive-action");
         let (w, p) = (Rc::downgrade(ui), person.clone());
@@ -654,8 +677,17 @@ impl Sidebar {
             });
         });
         more.add(&delete);
-        root.append(&more);
+        edit.append(&more);
 
+        {
+            let (view, edit, photos) = (view.clone(), edit.clone(), photo_buttons.clone());
+            edit_button.connect_toggled(move |b| {
+                let on = b.is_active();
+                view.set_visible(!on);
+                edit.set_visible(on);
+                photos.set_visible(on);
+            });
+        }
         Rc::new(Self {
             root,
             avatar,
@@ -673,8 +705,9 @@ impl Sidebar {
             notes,
             notes_loaded,
             dynamic,
-            start,
-            me,
+            view,
+            edit_button,
+            home,
             person,
         })
     }
@@ -684,6 +717,10 @@ impl Sidebar {
         let Some(person) = tree.person(id) else {
             return;
         };
+        // Another person opens read only; the same person (after an edit) stays as it was.
+        if self.person.get() != Some(id) {
+            self.edit_button.set_active(false);
+        }
         self.person.set(Some(id));
 
         let (name, sub) = header_text(tree, id);
@@ -750,17 +787,14 @@ impl Sidebar {
         *self.notes_loaded.borrow_mut() = (Some(id), person.bio.notes.clone());
         self.notes.buffer().set_text(&person.bio.notes);
 
-        let is_start = tree.settings.default_focus == Some(id);
-        self.start.set_title(if is_start {
-            "Starting Person"
+        let is_home = tree.home() == Some(id);
+        self.home.set_sensitive(!is_home);
+        self.home.set_tooltip_text(Some(if is_home {
+            "The home person: the tree is drawn around them"
         } else {
-            "Set as Starting Person"
-        });
-        self.start.set_sensitive(!is_start);
-        let is_me = tree.settings.me == Some(id);
-        self.me
-            .set_title(if is_me { "This Is You" } else { "This Is Me" });
-        self.me.set_sensitive(!is_me);
+            "Make Home Person: draw the tree around them and word relationships from them"
+        }));
+        self.fill_view(ui, tree, id);
 
         while let Some(child) = self.dynamic.first_child() {
             self.dynamic.remove(&child);
@@ -769,6 +803,68 @@ impl Sidebar {
         self.parents(ui, tree, id);
         self.custom_fields(ui, tree, id, person);
         self.files(ui, tree, id);
+    }
+
+    /// The read-only details: only what is known (`describe::facts`), then their family, each
+    /// one click away.
+    fn fill_view(&self, ui: &Rc<Ui>, tree: &Tree, id: Id) {
+        while let Some(child) = self.view.first_child() {
+            self.view.remove(&child);
+        }
+        let facts = describe::facts(tree, id);
+        let mut current: Option<(&str, adw::PreferencesGroup)> = None;
+        for f in &facts {
+            if current.as_ref().map(|(s, _)| *s) != Some(f.section) {
+                let g = group(f.section);
+                self.view.append(&g);
+                current = Some((f.section, g));
+            }
+            let row = adw::ActionRow::builder()
+                .title(f.label.as_str())
+                .subtitle(f.value.as_str())
+                .subtitle_selectable(true)
+                .use_markup(false)
+                .build();
+            row.add_css_class("property");
+            if let Some((_, g)) = &current {
+                g.add(&row);
+            }
+        }
+
+        let family = group("Family");
+        let relatives = describe::family(tree, id);
+        for (role, who) in &relatives {
+            if tree.person(*who).is_none() {
+                continue;
+            }
+            let row = adw::ActionRow::builder()
+                .title(role.as_str())
+                .subtitle(describe::name(tree, *who))
+                .use_markup(false)
+                .activatable(true)
+                .build();
+            row.add_css_class("property");
+            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let (w, who) = (Rc::downgrade(ui), *who);
+            row.connect_activated(move |_| {
+                if let Some(ui) = w.upgrade() {
+                    ui.set_focus(who, false);
+                }
+            });
+            family.add(&row);
+        }
+        if !relatives.is_empty() {
+            self.view.append(&family);
+        }
+        if facts.is_empty() && relatives.is_empty() {
+            let empty = gtk::Label::builder()
+                .label("Nothing recorded yet. Press Edit to add details.")
+                .wrap(true)
+                .xalign(0.0)
+                .build();
+            empty.add_css_class("dim-label");
+            self.view.append(&empty);
+        }
     }
 
     fn partners(&self, ui: &Rc<Ui>, tree: &Tree, id: Id) {
