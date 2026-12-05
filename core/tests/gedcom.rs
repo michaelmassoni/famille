@@ -5,11 +5,11 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use bloodline_core::edit::IdSource;
-use bloodline_core::file::Document;
-use bloodline_core::gedcom::{Version, export, import};
-use bloodline_core::model::{Id, Media, Meta, Timestamp, Tree};
 use common::fixture;
+use famille_core::edit::IdSource;
+use famille_core::file::Document;
+use famille_core::gedcom::{Version, export, import};
+use famille_core::model::{Id, Media, Meta, Timestamp, Tree};
 
 fn now() -> Timestamp {
     Timestamp::from_millis(1_764_556_000_000)
@@ -218,12 +218,12 @@ fn family_echo_style_gedcom() {
     assert!(!p.current);
     assert_eq!(
         p.kind,
-        Some(bloodline_core::model::PartnershipKind::Relationship)
+        Some(famille_core::model::PartnershipKind::Relationship)
     );
     assert_eq!(p.events.start.date.unwrap().to_string(), "1985-11-06");
     assert_eq!(
         t.parent_sets_of(find("Cy"))[0].1.kind(),
-        bloodline_core::model::ParentKind::Adopted
+        famille_core::model::ParentKind::Adopted
     );
     assert_eq!(
         t.settings.default_focus,

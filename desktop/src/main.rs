@@ -1,4 +1,4 @@
-//! Bloodline for the Linux desktop.
+//! Famille for the Linux desktop.
 
 mod calendar;
 mod canvas;
@@ -13,12 +13,13 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-const APP_ID: &str = "io.github.michaelmassoni.Bloodline";
+const APP_ID: &str = "io.github.michaelmassoni.Famille";
 
 fn main() -> glib::ExitCode {
+    move_old_folders();
     // Automated checks run as a separate instance, so they never touch a window in use.
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
-    if std::env::var_os("BLOODLINE_SCREENSHOT").is_some() {
+    if std::env::var_os("FAMILLE_SCREENSHOT").is_some() {
         flags |= gio::ApplicationFlags::NON_UNIQUE;
     }
     let app = adw::Application::builder()
@@ -47,11 +48,11 @@ fn main() -> glib::ExitCode {
     let about = gio::SimpleAction::new("about", None);
     about.connect_activate(|_, _| {
         let dialog = adw::AboutDialog::builder()
-            .application_name("Bloodline")
+            .application_name("Famille")
             .application_icon(APP_ID)
             .version(env!("CARGO_PKG_VERSION"))
             .license_type(gtk::License::Gpl30)
-            .website("https://github.com/michaelmassoni/bloodline")
+            .website("https://github.com/michaelmassoni/famille")
             .comments("A family tree kept in a file you own")
             .build();
         if let Some(w) = gio::Application::default()
@@ -78,15 +79,15 @@ fn main() -> glib::ExitCode {
         let ui = g(app);
         ui.window.present();
         if fresh {
-            if let Ok(path) = std::env::var("BLOODLINE_OPEN") {
+            if let Ok(path) = std::env::var("FAMILLE_OPEN") {
                 ui.open_path(std::path::Path::new(&path));
             } else {
                 ui.open_last();
             }
-            if let Ok(script) = std::env::var("BLOODLINE_ACTIONS") {
+            if let Ok(script) = std::env::var("FAMILLE_ACTIONS") {
                 ui.run_script(&script);
             }
-            if let Ok(path) = std::env::var("BLOODLINE_SCREENSHOT") {
+            if let Ok(path) = std::env::var("FAMILLE_SCREENSHOT") {
                 ui.screenshot_and_quit(path.into());
             }
         }
@@ -101,10 +102,22 @@ fn main() -> glib::ExitCode {
     app.run()
 }
 
-/// `BLOODLINE_PROFILE=1` prints timings of expensive steps to stderr.
+/// Moves the settings (`~/.config/bloodline`) and the merge bases and backups
+/// (`~/.local/share/bloodline`) kept before the app was renamed Famille, unless the new folders
+/// exist already. Best effort: if a move fails the app starts afresh, and the old folder stays.
+fn move_old_folders() {
+    for base in [glib::user_config_dir(), glib::user_data_dir()] {
+        let (old, new) = (base.join("bloodline"), base.join("famille"));
+        if old.is_dir() && !new.exists() {
+            let _ = std::fs::rename(&old, &new);
+        }
+    }
+}
+
+/// `FAMILLE_PROFILE=1` prints timings of expensive steps to stderr.
 pub fn profiling() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("BLOODLINE_PROFILE").is_some())
+    *ON.get_or_init(|| std::env::var_os("FAMILLE_PROFILE").is_some())
 }
 
 /// Times `f` and prints it when profiling.

@@ -367,7 +367,7 @@ pub fn family(tree: &Tree, id: Id) -> Vec<(String, Id)> {
     out
 }
 
-/// An event's date as the user typed it or as Bloodline words it ("14 July 1968").
+/// An event's date as the user typed it or as Famille words it ("14 July 1968").
 pub fn date_text(e: &Event) -> String {
     match &e.date {
         Some(d) => d.to_human(),
@@ -375,7 +375,7 @@ pub fn date_text(e: &Event) -> String {
     }
 }
 
-/// Sets an event's date from typed text. Text Bloodline understands is stored as a date;
+/// Sets an event's date from typed text. Text Famille understands is stored as a date;
 /// anything else is kept as written (and not used for sorting), and `false` is returned so the
 /// app can say so. Empty text clears the date.
 pub fn set_date_text(e: &mut Event, text: &str) -> bool {
@@ -396,10 +396,9 @@ pub fn set_date_text(e: &mut Event, text: &str) -> bool {
 }
 
 /// What the apps say when a typed date was kept as text.
-pub const DATE_KEPT_AS_TEXT: &str =
-    "Saved the date as text: Bloodline didn't recognise it as a date";
+pub const DATE_KEPT_AS_TEXT: &str = "Saved the date as text: Famille didn't recognise it as a date";
 
-/// Examples of dates Bloodline understands, for hints under date fields.
+/// Examples of dates Famille understands, for hints under date fields.
 pub const DATE_HINT: &str = "For example: 14 July 1968, July 1968, about 1920, before 1953";
 
 /// A person in a list (search results, "Existing partner…").

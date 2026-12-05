@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use bloodline_core::layout::{self, Fill, LineKind, Role};
-use bloodline_core::{Editor, Id, Tree, file, sync};
+use famille_core::layout::{self, Fill, LineKind, Role};
+use famille_core::{Editor, Id, Tree, file, sync};
 
 mod person;
 mod save;
@@ -19,7 +19,7 @@ pub use save::*;
 uniffi::setup_scaffolding!();
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
-pub enum BloodlineError {
+pub enum FamilleError {
     /// The file couldn't be opened; the message is worded for the user.
     #[error("{reason}")]
     File { reason: String },
@@ -208,11 +208,11 @@ pub(crate) struct State {
 
 #[uniffi::export]
 impl Session {
-    /// Opens a `.bloodline` file from its bytes (Android reads them through SAF). `data_dir` is
+    /// Opens a `.famille` file from its bytes (Android reads them through SAF). `data_dir` is
     /// the app's private folder, where merge bases and backups are kept.
     #[uniffi::constructor]
-    pub fn open(bytes: Vec<u8>, data_dir: Option<String>) -> Result<Arc<Self>, BloodlineError> {
-        let opened = file::from_bytes(&bytes).map_err(|e| BloodlineError::File {
+    pub fn open(bytes: Vec<u8>, data_dir: Option<String>) -> Result<Arc<Self>, FamilleError> {
+        let opened = file::from_bytes(&bytes).map_err(|e| FamilleError::File {
             reason: e.to_string(),
         })?;
         let root = data_dir.map(PathBuf::from);
@@ -238,8 +238,8 @@ impl Session {
     pub fn create(name: String, data_dir: Option<String>) -> Arc<Self> {
         let (editor, _) = Editor::new_tree(
             name.trim(),
-            bloodline_core::edit::IdSource::Random,
-            bloodline_core::edit::Clock::System,
+            famille_core::edit::IdSource::Random,
+            famille_core::edit::Clock::System,
         );
         Arc::new(Self {
             issues: Vec::new(),
@@ -257,7 +257,7 @@ impl Session {
         self.state().editor.tree().name.clone()
     }
 
-    /// True when the file is from a newer Bloodline: show it, don't save it.
+    /// True when the file is from a newer Famille: show it, don't save it.
     pub fn is_read_only(&self) -> bool {
         self.state().editor.is_read_only()
     }
@@ -293,7 +293,7 @@ impl Session {
         home: String,
         options: LayoutOptions,
         folds: Vec<String>,
-    ) -> Result<TreeLayout, BloodlineError> {
+    ) -> Result<TreeLayout, FamilleError> {
         let st = self.state();
         let tree = st.editor.tree();
         let home = person_in(tree, &home)?;
@@ -313,7 +313,7 @@ impl Session {
         home: String,
         folds: Vec<String>,
         person: String,
-    ) -> Result<Option<Vec<String>>, BloodlineError> {
+    ) -> Result<Option<Vec<String>>, FamilleError> {
         let st = self.state();
         let tree = st.editor.tree();
         let (home, person) = (person_in(tree, &home)?, person_in(tree, &person)?);
@@ -342,10 +342,10 @@ pub(crate) fn parse_id(s: &str) -> Option<Id> {
     s.parse().ok()
 }
 
-fn person_in(tree: &Tree, id: &str) -> Result<Id, BloodlineError> {
+fn person_in(tree: &Tree, id: &str) -> Result<Id, FamilleError> {
     parse_id(id)
         .filter(|id| tree.person(*id).is_some())
-        .ok_or_else(|| BloodlineError::NoSuchPerson { id: id.to_owned() })
+        .ok_or_else(|| FamilleError::NoSuchPerson { id: id.to_owned() })
 }
 fn convert(l: layout::Layout) -> TreeLayout {
     let photos = l.show_photos;
@@ -427,8 +427,8 @@ fn convert(l: layout::Layout) -> TreeLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bloodline_core::edit::{Clock, IdSource, Relative};
-    use bloodline_core::model::Timestamp;
+    use famille_core::edit::{Clock, IdSource, Relative};
+    use famille_core::model::Timestamp;
 
     /// A small invented family, saved to bytes the way a file on disk would be.
     fn family() -> (Vec<u8>, Id, Id) {
@@ -542,14 +542,14 @@ mod tests {
     fn refuses_garbage_and_unknown_people() {
         assert!(matches!(
             Session::open(b"not a zip".to_vec(), None),
-            Err(BloodlineError::File { .. })
+            Err(FamilleError::File { .. })
         ));
         let (bytes, _, _) = family();
         let s = Session::open(bytes, None).unwrap();
         let opts = s.default_options();
         assert!(matches!(
             s.layout("nonsense".into(), opts, Vec::new()),
-            Err(BloodlineError::NoSuchPerson { .. })
+            Err(FamilleError::NoSuchPerson { .. })
         ));
         assert!(s.layout(Id::nil().to_string(), opts, Vec::new()).is_err());
         assert_eq!(s.media("nonsense".into()), None);

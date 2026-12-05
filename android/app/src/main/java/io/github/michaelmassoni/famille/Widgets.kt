@@ -1,4 +1,4 @@
-package io.github.michaelmassoni.bloodline
+package io.github.michaelmassoni.famille
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope

@@ -1,4 +1,4 @@
-package io.github.michaelmassoni.bloodline
+package io.github.michaelmassoni.famille
 
 import android.app.Application
 import android.content.Intent
@@ -15,20 +15,20 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.michaelmassoni.bloodline.core.BloodlineException
-import io.github.michaelmassoni.bloodline.core.BoxRole
-import io.github.michaelmassoni.bloodline.core.ConflictInfo
-import io.github.michaelmassoni.bloodline.core.FoldToggle
-import io.github.michaelmassoni.bloodline.core.History
-import io.github.michaelmassoni.bloodline.core.LayoutOptions
-import io.github.michaelmassoni.bloodline.core.ListedPerson
-import io.github.michaelmassoni.bloodline.core.NewRelative
-import io.github.michaelmassoni.bloodline.core.PersonDetails
-import io.github.michaelmassoni.bloodline.core.SaveStep
-import io.github.michaelmassoni.bloodline.core.Session
-import io.github.michaelmassoni.bloodline.core.SyncResult
-import io.github.michaelmassoni.bloodline.core.TreeLayout
-import io.github.michaelmassoni.bloodline.core.setFold
+import io.github.michaelmassoni.famille.core.FamilleException
+import io.github.michaelmassoni.famille.core.BoxRole
+import io.github.michaelmassoni.famille.core.ConflictInfo
+import io.github.michaelmassoni.famille.core.FoldToggle
+import io.github.michaelmassoni.famille.core.History
+import io.github.michaelmassoni.famille.core.LayoutOptions
+import io.github.michaelmassoni.famille.core.ListedPerson
+import io.github.michaelmassoni.famille.core.NewRelative
+import io.github.michaelmassoni.famille.core.PersonDetails
+import io.github.michaelmassoni.famille.core.SaveStep
+import io.github.michaelmassoni.famille.core.Session
+import io.github.michaelmassoni.famille.core.SyncResult
+import io.github.michaelmassoni.famille.core.TreeLayout
+import io.github.michaelmassoni.famille.core.setFold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -47,7 +47,7 @@ import java.util.Locale
 data class TreeState(
     val loading: Boolean = false,
     val name: String = "",
-    /** Made by a newer Bloodline: shown, never saved. */
+    /** Made by a newer Famille: shown, never saved. */
     val readOnly: Boolean = false,
     /** Whether Android lets the app write to the file (not always so for files from other apps). */
     val canWrite: Boolean = true,
@@ -109,7 +109,7 @@ enum class PickKind { Search, Partner, Parent }
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TreeViewModel(app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("bloodline", 0)
+    private val prefs = app.getSharedPreferences("famille", 0)
     private val dataDir = app.filesDir.resolve("sync").absolutePath
 
     /** Every call into the session runs here, one at a time and in order. */
@@ -150,7 +150,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Opens a `.bloodline` file. Files picked with the system picker are remembered and reopened
+     * Opens a `.famille` file. Files picked with the system picker are remembered and reopened
      * next time; files opened from another app (a VIEW intent) usually can't be.
      */
     fun open(uri: Uri, persist: Boolean = true) {
@@ -624,8 +624,8 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun message(e: Throwable?): String = when (e) {
-        is BloodlineException.File -> e.reason
-        is BloodlineException.Edit -> e.reason
+        is FamilleException.File -> e.reason
+        is FamilleException.Edit -> e.reason
         else -> e?.message
     } ?: "Something went wrong."
 

@@ -5,15 +5,15 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use bloodline_core::edit::{Clock, Editor, IdSource, Relative};
-use bloodline_core::layout::{
+use common::fixture;
+use famille_core::edit::{Clock, Editor, IdSource, Relative};
+use famille_core::layout::{
     BOX_WIDTH, DOVE_SIZE, Fill, Fold, Folds, Layout, LayoutOptions, LineKind, PARTNER_GAP,
     PersonBox, Role, SIBLING_GAP, Toggle, box_names, dove_svg, fill, layout, reveal,
 };
-use bloodline_core::model::{
+use famille_core::model::{
     ColourBy, Gender, Id, NameSettings, NameShow, ParentKind, Person, Timestamp,
 };
-use common::fixture;
 
 fn check_properties(l: &Layout, home: Id) {
     assert!(
@@ -344,7 +344,7 @@ fn labels_are_from_the_home_person() {
 
 /// Nobody is drawn between two partners who are someone's parents in the view, so the line to
 /// their children always starts between them.
-fn check_parent_couples(l: &Layout, tree: &bloodline_core::Tree) {
+fn check_parent_couples(l: &Layout, tree: &famille_core::Tree) {
     for a in l.boxes.iter().filter(|b| b.role == Role::Ancestor) {
         for (_, p) in tree.partnerships_of(a.person) {
             let Some(other) = p.other(a.person) else {

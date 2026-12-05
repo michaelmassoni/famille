@@ -3,10 +3,10 @@
 //! merges in anything another device changed since it last read or wrote the file, keeps the
 //! replaced version as a backup, and returns the bytes to write.
 
-use bloodline_core::merge::{self, Conflict, Pick};
-use bloodline_core::{Document, Tree, file, sync};
+use famille_core::merge::{self, Conflict, Pick};
+use famille_core::{Document, Tree, file, sync};
 
-use crate::{BloodlineError, Session, State};
+use crate::{FamilleError, Session, State};
 
 /// Another device's version, waiting for the user to choose between conflicting changes.
 pub(crate) struct Pending {
@@ -51,8 +51,8 @@ pub enum SaveStep {
     Conflicts { conflicts: Vec<ConflictInfo> },
 }
 
-fn file_error(e: impl ToString) -> BloodlineError {
-    BloodlineError::File {
+fn file_error(e: impl ToString) -> FamilleError {
+    FamilleError::File {
         reason: e.to_string(),
     }
 }
@@ -61,14 +61,14 @@ fn file_error(e: impl ToString) -> BloodlineError {
 impl Session {
     /// Brings in changes another device made to the file, given its current bytes. Call it
     /// when the app comes back to the foreground, and it is called before every save.
-    pub fn sync_with(&self, on_disk: Vec<u8>) -> Result<SyncResult, BloodlineError> {
+    pub fn sync_with(&self, on_disk: Vec<u8>) -> Result<SyncResult, FamilleError> {
         let mut st = self.state();
         sync_with(&mut st, &on_disk)
     }
 
     /// Settles the conflicts from the last [`Session::sync_with`] or [`Session::prepare_save`]:
     /// `take_theirs[i]` keeps the other device's value for conflict `i`.
-    pub fn resolve(&self, take_theirs: Vec<bool>) -> Result<(), BloodlineError> {
+    pub fn resolve(&self, take_theirs: Vec<bool>) -> Result<(), FamilleError> {
         let mut st = self.state();
         let Some(pending) = st.pending.take() else {
             return Ok(());
@@ -95,15 +95,11 @@ impl Session {
     /// Gets ready to save over the file whose current bytes are `on_disk` (empty for a new
     /// file). Merges first if another device changed it, and keeps `on_disk` as a backup named
     /// with `stamp` (for example `20261202-101500`).
-    pub fn prepare_save(
-        &self,
-        on_disk: Vec<u8>,
-        stamp: String,
-    ) -> Result<SaveStep, BloodlineError> {
+    pub fn prepare_save(&self, on_disk: Vec<u8>, stamp: String) -> Result<SaveStep, FamilleError> {
         let mut st = self.state();
         if st.editor.is_read_only() {
-            return Err(BloodlineError::File {
-                reason: "This file is from a newer Bloodline, so it can't be saved here".into(),
+            return Err(FamilleError::File {
+                reason: "This file is from a newer Famille, so it can't be saved here".into(),
             });
         }
         let mut merged = false;
@@ -136,7 +132,7 @@ impl Session {
     }
 }
 
-fn sync_with(st: &mut State, on_disk: &[u8]) -> Result<SyncResult, BloodlineError> {
+fn sync_with(st: &mut State, on_disk: &[u8]) -> Result<SyncResult, FamilleError> {
     let fingerprint = sync::fingerprint(on_disk);
     if st.fingerprint.as_deref() == Some(fingerprint.as_str()) {
         return Ok(SyncResult::UpToDate);
@@ -178,7 +174,7 @@ fn apply(
     theirs: Document,
     merged: Tree,
     fingerprint: String,
-) -> Result<bool, BloodlineError> {
+) -> Result<bool, FamilleError> {
     let was_dirty = st.editor.is_dirty();
     let unchanged = st.editor.tree() == &merged;
     if !unchanged {
@@ -275,15 +271,12 @@ mod tests {
         let SaveStep::Write { bytes, .. } = b.prepare_save(Vec::new(), "s".into()).unwrap() else {
             panic!()
         };
-        assert!(matches!(
-            a.sync_with(bytes),
-            Err(BloodlineError::File { .. })
-        ));
+        assert!(matches!(a.sync_with(bytes), Err(FamilleError::File { .. })));
     }
 
     fn tempdir() -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!(
-            "bloodline-ffi-test-{}-{:?}",
+            "famille-ffi-test-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));

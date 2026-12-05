@@ -1,4 +1,4 @@
-package io.github.michaelmassoni.bloodline
+package io.github.michaelmassoni.famille
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -73,12 +73,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.michaelmassoni.bloodline.core.Choices
-import io.github.michaelmassoni.bloodline.core.NewRelative
-import io.github.michaelmassoni.bloodline.core.PartnerInfo
-import io.github.michaelmassoni.bloodline.core.PartnershipDate
-import io.github.michaelmassoni.bloodline.core.PersonDetails
-import io.github.michaelmassoni.bloodline.core.TextField
+import io.github.michaelmassoni.famille.core.Choices
+import io.github.michaelmassoni.famille.core.NewRelative
+import io.github.michaelmassoni.famille.core.PartnerInfo
+import io.github.michaelmassoni.famille.core.PartnershipDate
+import io.github.michaelmassoni.famille.core.PersonDetails
+import io.github.michaelmassoni.famille.core.TextField
 
 /** The Add buttons, as the desktop words them. */
 val RelativeLabels = listOf(

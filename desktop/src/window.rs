@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use bloodline_core::edit::{EditError, Editor, IdSource, Relative};
-use bloodline_core::layout::{self, LayoutOptions};
-use bloodline_core::merge::{self, Conflict, Pick};
-use bloodline_core::model::{ColourBy, Gender, Id, NameShow, Person, Settings, Timestamp, Tree};
-use bloodline_core::{describe, file, svg, sync};
+use famille_core::edit::{EditError, Editor, IdSource, Relative};
+use famille_core::layout::{self, LayoutOptions};
+use famille_core::merge::{self, Conflict, Pick};
+use famille_core::model::{ColourBy, Gender, Id, NameShow, Person, Settings, Timestamp, Tree};
+use famille_core::{describe, file, svg, sync};
 use gtk::{gio, glib};
 
 use crate::canvas::Canvas;
@@ -62,9 +62,9 @@ pub struct Doc {
     pub monitor: Option<gio::FileMonitor>,
 }
 
-/// Where merge bases and backups are kept (`~/.local/share/bloodline`).
+/// Where merge bases and backups are kept (`~/.local/share/famille`).
 fn data_root() -> PathBuf {
-    glib::user_data_dir().join("bloodline")
+    glib::user_data_dir().join("famille")
 }
 
 /// Where a merge brings changes from.
@@ -120,13 +120,13 @@ pub struct Ui {
 }
 
 fn config_file() -> PathBuf {
-    glib::user_config_dir().join("bloodline").join("last-file")
+    glib::user_config_dir().join("famille").join("last-file")
 }
 
 impl Ui {
     pub fn new(app: &adw::Application) -> Rc<Self> {
         let canvas = Canvas::new();
-        let title = adw::WindowTitle::new("Bloodline", "");
+        let title = adw::WindowTitle::new("Famille", "");
 
         let header = adw::HeaderBar::new();
         header.set_title_widget(Some(&title));
@@ -178,7 +178,7 @@ impl Ui {
         save_section.append_submenu(Some("Export"), &export_menu);
         menu.append_section(None, &save_section);
         let view_section = gio::Menu::new();
-        view_section.append(Some("About Bloodline"), Some("app.about"));
+        view_section.append(Some("About Famille"), Some("app.about"));
         menu.append_section(None, &view_section);
         let menu_button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
@@ -304,7 +304,7 @@ impl Ui {
             .sidebar_width_fraction(0.28)
             .build();
         let calendar_toggle = gtk::ToggleButton::builder()
-            .icon_name("bloodline-birthday-symbolic")
+            .icon_name("famille-birthday-symbolic")
             .tooltip_text("Birthdays and Anniversaries (Ctrl+K)")
             .build();
         header.pack_end(&calendar_toggle);
@@ -347,7 +347,7 @@ impl Ui {
         }
         let empty = adw::StatusPage::builder()
             .icon_name("system-users-symbolic")
-            .title("Bloodline")
+            .title("Famille")
             .description("Your family tree, kept in a file you own")
             .child(&empty_buttons)
             .build();
@@ -370,7 +370,7 @@ impl Ui {
 
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Bloodline")
+            .title("Famille")
             .default_width(1280)
             .default_height(820)
             .content(&toasts)
@@ -609,7 +609,7 @@ impl Ui {
     }
 
     /// Reads the whole document (tree and media files).
-    pub fn with_document<R>(&self, f: impl FnOnce(&bloodline_core::Document) -> R) -> Option<R> {
+    pub fn with_document<R>(&self, f: impl FnOnce(&famille_core::Document) -> R) -> Option<R> {
         self.state
             .borrow()
             .doc
@@ -662,7 +662,7 @@ impl Ui {
             return self.toast("The file is missing from the tree");
         };
         let dir = glib::user_cache_dir()
-            .join("bloodline")
+            .join("famille")
             .join("open")
             .join(media.to_string());
         let safe: String = name
@@ -710,7 +710,7 @@ impl Ui {
                 let prepared = gio::spawn_blocking(move || {
                     std::fs::read(&path)
                         .map_err(|e| e.to_string())
-                        .and_then(|b| bloodline_core::photo::prepare(&b).map_err(|e| e.to_string()))
+                        .and_then(|b| famille_core::photo::prepare(&b).map_err(|e| e.to_string()))
                 })
                 .await;
                 match prepared {
@@ -911,7 +911,7 @@ impl Ui {
     /// Where this device keeps a tree's folds.
     fn folds_file(tree: &Tree) -> PathBuf {
         glib::user_config_dir()
-            .join("bloodline")
+            .join("famille")
             .join("folds")
             .join(tree.id.to_string())
     }
@@ -1104,7 +1104,7 @@ impl Ui {
         let st = self.state.borrow();
         match st.doc.as_ref() {
             None => {
-                self.title.set_title("Bloodline");
+                self.title.set_title("Famille");
                 self.title.set_subtitle("");
             }
             Some(doc) => {
@@ -1205,7 +1205,7 @@ impl Ui {
         let (editor, me) = Editor::new_tree(
             "My Family",
             IdSource::Random,
-            bloodline_core::edit::Clock::System,
+            famille_core::edit::Clock::System,
         );
         self.load(editor, None);
         self.set_focus(me, false);
@@ -1217,7 +1217,7 @@ impl Ui {
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        if bloodline_core::import::EXTENSIONS.contains(&ext.as_str()) {
+        if famille_core::import::EXTENSIONS.contains(&ext.as_str()) {
             return self.import(path);
         }
         match file::open(path) {
@@ -1229,9 +1229,7 @@ impl Ui {
                     Some(path.to_owned()),
                 );
                 if read_only {
-                    self.toast(
-                        "This file is from a newer version of Bloodline, so it is read-only",
-                    );
+                    self.toast("This file is from a newer version of Famille, so it is read-only");
                 } else if issues > 0 {
                     self.toast(&format!("Opened with {issues} problems in the file"));
                 }
@@ -1242,7 +1240,7 @@ impl Ui {
 
     /// Imports a Family Echo, GEDCOM or GEDZIP file as a new, unsaved tree.
     fn import(self: &Rc<Self>, path: &Path) {
-        match bloodline_core::import::from_path(path, &mut IdSource::Random, Timestamp::now()) {
+        match famille_core::import::from_path(path, &mut IdSource::Random, Timestamp::now()) {
             Ok(imported) => {
                 let people = imported.document.tree.people.len();
                 let warnings = imported.warnings.len();
@@ -1256,7 +1254,7 @@ impl Ui {
                         " ({warnings} things couldn't be imported exactly)"
                     ));
                 }
-                msg.push_str(". Save to keep it as a Bloodline file.");
+                msg.push_str(". Save to keep it as a Famille file.");
                 self.toast(&msg);
             }
             Err(e) => self.toast(&format!("Couldn't import {}: {e}", display_name(path))),
@@ -1268,12 +1266,14 @@ impl Ui {
         let f = gtk::FileFilter::new();
         if import {
             f.set_name(Some("Family Echo or GEDCOM (.txt, .ged, .gdz)"));
-            for ext in bloodline_core::import::EXTENSIONS {
+            for ext in famille_core::import::EXTENSIONS {
                 f.add_suffix(ext);
             }
         } else {
-            f.set_name(Some("Bloodline trees"));
-            f.add_suffix("bloodline");
+            f.set_name(Some("Famille trees"));
+            f.add_suffix(famille_core::EXTENSION);
+            // Trees saved before the app was renamed (Bloodline).
+            f.add_suffix(famille_core::OLD_EXTENSION);
         }
         filters.append(&f);
         let dialog = gtk::FileDialog::builder()
@@ -1327,7 +1327,7 @@ impl Ui {
             .unwrap_or_default();
         let dialog = gtk::FileDialog::builder()
             .title("Save Family Tree")
-            .initial_name(format!("{name}.bloodline"))
+            .initial_name(format!("{name}.famille"))
             .modal(true)
             .build();
         let ui = Rc::downgrade(self);
@@ -1336,7 +1336,7 @@ impl Ui {
                 && let Some(mut path) = file.path()
             {
                 if path.extension().is_none() {
-                    path.set_extension("bloodline");
+                    path.set_extension("famille");
                 }
                 if ui.write_to(&path)
                     && let Some(then) = then
@@ -1530,7 +1530,7 @@ impl Ui {
         self: &Rc<Self>,
         source: &Source,
         _base: Option<&Tree>,
-        theirs: bloodline_core::Document,
+        theirs: famille_core::Document,
         merged: Tree,
         then_save: bool,
     ) {
@@ -1760,7 +1760,7 @@ impl Ui {
             let layout = ui.current_layout();
             let result = ui
                 .with_document(|doc| -> Result<(), String> {
-                    use bloodline_core::gedcom::{Version, export};
+                    use famille_core::gedcom::{Version, export};
                     let write =
                         |bytes: Vec<u8>| std::fs::write(&path, bytes).map_err(|e| e.to_string());
                     match (kind, layout) {
@@ -1835,7 +1835,7 @@ impl Ui {
     /// For automated checks: saves a PNG of the window, then quits.
     pub fn screenshot_and_quit(self: &Rc<Self>, path: PathBuf) {
         let window = self.window.clone();
-        let delay = std::env::var("BLOODLINE_SCREENSHOT_DELAY")
+        let delay = std::env::var("FAMILLE_SCREENSHOT_DELAY")
             .ok()
             .and_then(|d| d.parse().ok())
             .unwrap_or(1200);
@@ -1932,7 +1932,7 @@ impl Ui {
                 }
                 "photo" => {
                     if let (Some(id), Ok(bytes)) = (self.focus(), std::fs::read(arg))
-                        && let Ok(p) = bloodline_core::photo::prepare(&bytes)
+                        && let Ok(p) = famille_core::photo::prepare(&bytes)
                     {
                         self.state.borrow_mut().show_photos = true;
                         self.edit(true, |e| e.set_photo(id, p));

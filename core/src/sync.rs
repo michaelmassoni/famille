@@ -99,7 +99,7 @@ pub fn base_for_copy(root: &Path, ours: &Tree, theirs: &Tree) -> Option<Tree> {
 pub fn backup(root: &Path, tree: Id, bytes: &[u8], stamp: &str) -> std::io::Result<PathBuf> {
     let dir = tree_dir(root, "backups", tree);
     fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{stamp}.bloodline"));
+    let path = dir.join(format!("{stamp}.famille"));
     fs::write(&path, bytes)?;
     prune(&dir, KEEP_BACKUPS)?;
     Ok(path)
@@ -127,7 +127,10 @@ fn prune(dir: &Path, keep: usize) -> std::io::Result<()> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir)?
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "bloodline"))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e == crate::EXTENSION || e == crate::OLD_EXTENSION)
+        })
         .collect();
     files.sort();
     let excess = files.len().saturating_sub(keep);
@@ -138,8 +141,8 @@ fn prune(dir: &Path, keep: usize) -> std::io::Result<()> {
 }
 
 /// Conflict copies of `path` that sync services left beside it, oldest name first:
-/// Syncthing's `Family.sync-conflict-…bloodline`, Nextcloud/OpenCloud/Dropbox's
-/// `Family (conflicted copy …).bloodline`, ownCloud's `Family_conflict-….bloodline`, and
+/// Syncthing's `Family.sync-conflict-…famille`, Nextcloud/OpenCloud/Dropbox's
+/// `Family (conflicted copy …).famille`, ownCloud's `Family_conflict-….famille`, and
 /// similar names that start with the file's name and mention a conflict.
 pub fn conflict_copies(path: &Path) -> Vec<PathBuf> {
     let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
@@ -151,6 +154,14 @@ pub fn conflict_copies(path: &Path) -> Vec<PathBuf> {
         dir
     };
     let stem = stem.to_string_lossy().to_lowercase();
+    // Copies keep the file's own extension (`.famille`, or `.bloodline` from before the rename).
+    let ext = format!(
+        ".{}",
+        path.extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase()
+    );
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -164,7 +175,7 @@ pub fn conflict_copies(path: &Path) -> Vec<PathBuf> {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_lowercase();
-            name.ends_with(".bloodline") && name.starts_with(&stem) && name.contains("conflict")
+            name.ends_with(&ext) && name.starts_with(&stem) && name.contains("conflict")
         })
         .collect();
     found.sort();
@@ -177,7 +188,7 @@ mod tests {
     use crate::model::Timestamp;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("bloodline-sync-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("famille-sync-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -206,21 +217,21 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names.len(), KEEP_BACKUPS);
-        assert_eq!(names[0], "20261200-03.bloodline", "the oldest are removed");
+        assert_eq!(names[0], "20261200-03.famille", "the oldest are removed");
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn finds_conflict_copies() {
         let dir = temp("conflicts");
-        let main = dir.join("Family.bloodline");
+        let main = dir.join("Family.famille");
         for name in [
-            "Family.bloodline",
-            "Family.sync-conflict-20261201-120000-ABCDEFG.bloodline",
-            "Family (conflicted copy 2026-12-01 120000).bloodline",
-            "Family_conflict-20261201-120000.bloodline",
-            "Other (conflicted copy).bloodline",
-            "Family backup.bloodline",
+            "Family.famille",
+            "Family.sync-conflict-20261201-120000-ABCDEFG.famille",
+            "Family (conflicted copy 2026-12-01 120000).famille",
+            "Family_conflict-20261201-120000.famille",
+            "Other (conflicted copy).famille",
+            "Family backup.famille",
             "Family.sync-conflict-20261201.txt",
         ] {
             fs::write(dir.join(name), b"x").unwrap();
@@ -232,14 +243,22 @@ mod tests {
         assert_eq!(
             found,
             [
-                "Family (conflicted copy 2026-12-01 120000).bloodline",
-                "Family.sync-conflict-20261201-120000-ABCDEFG.bloodline",
-                "Family_conflict-20261201-120000.bloodline",
+                "Family (conflicted copy 2026-12-01 120000).famille",
+                "Family.sync-conflict-20261201-120000-ABCDEFG.famille",
+                "Family_conflict-20261201-120000.famille",
             ]
         );
         let stashed =
             stash_conflict_copy(&dir.join("app"), Id::from_u128(7), &dir.join(&found[0])).unwrap();
         assert!(stashed.exists() && !dir.join(&found[0]).exists());
+        // A file from before the rename keeps its `.bloodline` name, and so do its copies.
+        fs::write(dir.join("Old.bloodline"), b"x").unwrap();
+        fs::write(
+            dir.join("Old.sync-conflict-20261201-120000-ABCDEFG.bloodline"),
+            b"x",
+        )
+        .unwrap();
+        assert_eq!(conflict_copies(&dir.join("Old.bloodline")).len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -251,7 +270,7 @@ mod base_tests {
 
     #[test]
     fn base_for_copy_skips_either_side() {
-        let root = std::env::temp_dir().join(format!("bloodline-bases-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("famille-bases-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let t = |name: &str| Tree::new(Id::from_u128(9), name, Timestamp::from_millis(0));
         let (v0, ours_save, other) = (t("v0"), t("mine"), t("theirs"));

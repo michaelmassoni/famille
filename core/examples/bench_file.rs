@@ -1,6 +1,6 @@
 //! Times layout and relationship labels for every person in a tree file:
-//! `cargo run --release -p bloodline-core --example bench_file -- <file.bloodline>`
-use bloodline_core::{
+//! `cargo run --release -p famille-core --example bench_file -- <file.famille>`
+use famille_core::{
     file,
     layout::{Folds, LayoutOptions, layout},
     relationship::Relations,

@@ -1,4 +1,4 @@
-package io.github.michaelmassoni.bloodline
+package io.github.michaelmassoni.famille
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
@@ -50,13 +50,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.vector.PathParser
-import io.github.michaelmassoni.bloodline.core.BoxFill
-import io.github.michaelmassoni.bloodline.core.BoxRole
-import io.github.michaelmassoni.bloodline.core.FoldToggle
-import io.github.michaelmassoni.bloodline.core.PersonBox
-import io.github.michaelmassoni.bloodline.core.TreeLayout
-import io.github.michaelmassoni.bloodline.core.dovePath
-import io.github.michaelmassoni.bloodline.core.sizes
+import io.github.michaelmassoni.famille.core.BoxFill
+import io.github.michaelmassoni.famille.core.BoxRole
+import io.github.michaelmassoni.famille.core.FoldToggle
+import io.github.michaelmassoni.famille.core.PersonBox
+import io.github.michaelmassoni.famille.core.TreeLayout
+import io.github.michaelmassoni.famille.core.dovePath
+import io.github.michaelmassoni.famille.core.sizes
 import kotlinx.coroutines.launch
 
 /**

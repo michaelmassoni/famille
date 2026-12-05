@@ -29,8 +29,8 @@ jobs:
       - name: Launch the app and screenshot it
         run: |
           export HOME=$(mktemp -d) GSK_RENDERER=cairo GDK_BACKEND=x11
-          nix shell nixpkgs#xvfb-run -c xvfb-run -a env BLOODLINE_SCREENSHOT=$PWD/smoke.png \
-            timeout 60 ./result/bin/bloodline-desktop
+          nix shell nixpkgs#xvfb-run -c xvfb-run -a env FAMILLE_SCREENSHOT=$PWD/smoke.png \
+            timeout 60 ./result/bin/famille-desktop
           test -s smoke.png
 
   # The Android app: Gradle builds the Rust library for each ABI, generates the UniFFI Kotlin

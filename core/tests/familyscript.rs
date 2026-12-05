@@ -1,11 +1,11 @@
 //! FamilyScript import, checked against the example in Family Echo's format documentation and
 //! the edge cases its rules describe. All people here are invented.
 
-use bloodline_core::edit::IdSource;
-use bloodline_core::file;
-use bloodline_core::import::familyscript::{attach_images, import};
-use bloodline_core::model::{Gender, Id, ParentKind, PartnershipKind, Person, Timestamp, Tree};
-use bloodline_core::validate::validate;
+use famille_core::edit::IdSource;
+use famille_core::file;
+use famille_core::import::familyscript::{attach_images, import};
+use famille_core::model::{Gender, Id, ParentKind, PartnershipKind, Person, Timestamp, Tree};
+use famille_core::validate::validate;
 
 const SPEC_EXAMPLE: &str = "\
 iR3QK8\tpMary Alice\tlSmith\tqJones\tgf\tb19680714\tsMU2MO\tjDoctor
@@ -21,7 +21,7 @@ fn now() -> Timestamp {
     Timestamp::from_millis(1_764_556_000_000)
 }
 
-fn run(text: &str) -> bloodline_core::import::familyscript::Import {
+fn run(text: &str) -> famille_core::import::familyscript::Import {
     import(text, "Test", &mut IdSource::Sequential(0), now())
 }
 

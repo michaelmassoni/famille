@@ -10,14 +10,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use bloodline_core::describe::{
+use famille_core::describe::{
     self, DATE_HINT, DATE_KEPT_AS_TEXT, GENDERS, PARENT_KINDS, PARTNERSHIP_KINDS, date_text,
     partnership_status,
 };
-use bloodline_core::edit::{self, Relative};
-use bloodline_core::model::{
-    ColourBy, Event, Gender, Id, NAMED_COLOURS, Partnership, Person, Tree,
-};
+use famille_core::edit::{self, Relative};
+use famille_core::model::{ColourBy, Event, Gender, Id, NAMED_COLOURS, Partnership, Person, Tree};
 use gtk::glib;
 
 use crate::window::Ui;

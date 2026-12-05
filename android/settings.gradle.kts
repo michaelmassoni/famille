@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Bloodline"
+rootProject.name = "Famille"
 include(":app")

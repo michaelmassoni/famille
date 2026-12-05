@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use bloodline_core::layout::{
+use famille_core::layout::{
     DOVE, DOVE_SIZE, Layout, PHOTO_SIZE, PHOTO_SPACE, PathOp, PersonBox, Role,
 };
-use bloodline_core::{Document, Id};
+use famille_core::{Document, Id};
 use gtk::prelude::*;
 use gtk::{gdk, glib, pango};
 

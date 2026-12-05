@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use bloodline_core::describe;
-use bloodline_core::model::Id;
+use famille_core::describe;
+use famille_core::model::Id;
 
 use crate::window::Ui;
 

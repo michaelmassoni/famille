@@ -1,10 +1,10 @@
 # Relationship labels
 
-Bloodline labels every person relative to the **home person** (`settings.defaultFocus`, set with
+Famille labels every person relative to the **home person** (`settings.defaultFocus`, set with
 "Make home person"), whoever is selected: selecting your grandfather selects him, it doesn't
 change the words. Making him the home person does. The home person's own label is "home". The
 sidebar shows the label for the selected person, and the tree can show one under each box.
-`bloodline-core` computes the labels, so both apps word them identically.
+`famille-core` computes the labels, so both apps word them identically.
 
 ## Which links count
 

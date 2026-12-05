@@ -1,22 +1,22 @@
-//! `bloodline`: a developer tool for the core: import other formats and inspect files.
+//! `famille`: a developer tool for the core: import other formats and inspect files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use bloodline_core::edit::IdSource;
-use bloodline_core::file;
-use bloodline_core::layout::{self, LayoutOptions};
-use bloodline_core::model::{Id, Person, Timestamp, Tree};
-use bloodline_core::relationship::Relations;
-use bloodline_core::svg;
 use clap::{Parser, Subcommand};
+use famille_core::edit::IdSource;
+use famille_core::file;
+use famille_core::layout::{self, LayoutOptions};
+use famille_core::model::{Id, Person, Timestamp, Tree};
+use famille_core::relationship::Relations;
+use famille_core::svg;
 
 #[derive(Parser)]
 #[command(
-    name = "bloodline",
+    name = "famille",
     version,
-    about = "Inspect and convert Bloodline family trees"
+    about = "Inspect and convert Famille family trees"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -26,10 +26,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Import a Family Echo FamilyScript (.txt), GEDCOM (.ged) or GEDZIP (.gdz) file into a new
-    /// .bloodline file, with photos found beside it.
+    /// .famille file, with photos found beside it.
     Import {
         input: PathBuf,
-        /// Output file (default: the input name with .bloodline).
+        /// Output file (default: the input name with .famille).
         #[arg(short, long)]
         output: Option<PathBuf>,
         /// The tree's name (default: the input file name).
@@ -39,7 +39,7 @@ enum Command {
         #[arg(short, long)]
         force: bool,
     },
-    /// Export a .bloodline file as GEDCOM 7 (.ged), GEDCOM 5.5.1 or GEDZIP with photos (.gdz).
+    /// Export a .famille file as GEDCOM 7 (.ged), GEDCOM 5.5.1 or GEDZIP with photos (.gdz).
     Export {
         file: PathBuf,
         output: PathBuf,
@@ -50,7 +50,7 @@ enum Command {
     /// Draw the whole family around one person as an SVG file.
     RenderSvg {
         file: PathBuf,
-        /// Who to draw it around: a name, a Family Echo id or a Bloodline id (default: the
+        /// Who to draw it around: a name, a Family Echo id or a Famille id (default: the
         /// tree's home person).
         #[arg(long = "home", short = 'H', alias = "focus")]
         focus: Option<String>,
@@ -69,7 +69,7 @@ enum Command {
         #[arg(short, long)]
         focus: Option<String>,
     },
-    /// Show what a .bloodline file contains, and any problems in it.
+    /// Show what a .famille file contains, and any problems in it.
     Info {
         file: PathBuf,
         /// Also list every person.
@@ -93,14 +93,14 @@ fn main() -> Result<()> {
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("gdz"));
             let bytes = if gdz {
-                bloodline_core::gedcom::export::export_gedzip(&doc)?
+                famille_core::gedcom::export::export_gedzip(&doc)?
             } else {
                 let v = if v551 {
-                    bloodline_core::gedcom::Version::V551
+                    famille_core::gedcom::Version::V551
                 } else {
-                    bloodline_core::gedcom::Version::V7
+                    famille_core::gedcom::Version::V7
                 };
-                bloodline_core::gedcom::export::export(&doc, v).into_bytes()
+                famille_core::gedcom::export::export(&doc, v).into_bytes()
             };
             fs::write(&output, bytes)?;
             println!(
@@ -153,12 +153,12 @@ fn main() -> Result<()> {
 }
 
 fn import(input: &Path, output: Option<PathBuf>, name: Option<String>, force: bool) -> Result<()> {
-    let output = output.unwrap_or_else(|| input.with_extension("bloodline"));
+    let output = output.unwrap_or_else(|| input.with_extension("famille"));
     if output.exists() && !force {
         bail!("{} exists; pass --force to replace it", output.display());
     }
     let mut result =
-        bloodline_core::import::from_path(input, &mut IdSource::Random, Timestamp::now())
+        famille_core::import::from_path(input, &mut IdSource::Random, Timestamp::now())
             .with_context(|| format!("importing {}", input.display()))?;
     if let Some(name) = name {
         result.document.tree.name = name;
@@ -181,7 +181,7 @@ fn import(input: &Path, output: Option<PathBuf>, name: Option<String>, force: bo
 }
 
 fn years(p: &Person) -> String {
-    let year = |e: &bloodline_core::model::Event| {
+    let year = |e: &famille_core::model::Event| {
         e.date
             .and_then(|d| d.sort_point().year)
             .map(|y| y.to_string())
@@ -262,7 +262,7 @@ fn info(path: &Path, list_people: bool) -> Result<()> {
     Ok(())
 }
 
-/// Finds a person by Bloodline id, Family Echo id or (part of) their name.
+/// Finds a person by Famille id, Family Echo id or (part of) their name.
 fn find_person(tree: &Tree, query: Option<&str>) -> Result<Id> {
     let Some(q) = query else {
         return tree.home().context("the tree has no people");

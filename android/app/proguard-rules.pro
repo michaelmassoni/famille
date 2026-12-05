@@ -2,5 +2,5 @@
 # classes and fields by reflection.
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
--keep class io.github.michaelmassoni.bloodline.core.** { *; }
+-keep class io.github.michaelmassoni.famille.core.** { *; }
 -dontwarn java.awt.**

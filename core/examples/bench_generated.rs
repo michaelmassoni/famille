@@ -1,8 +1,8 @@
 //! Builds a large random tree and times layout with and without labels:
-//! `cargo run --release -p bloodline-core --example bench_generated -- 5000`
-use bloodline_core::edit::{Clock, Editor, IdSource, Relative};
-use bloodline_core::layout::{Folds, LayoutOptions, layout};
-use bloodline_core::model::{Gender, Timestamp};
+//! `cargo run --release -p famille-core --example bench_generated -- 5000`
+use famille_core::edit::{Clock, Editor, IdSource, Relative};
+use famille_core::layout::{Folds, LayoutOptions, layout};
+use famille_core::model::{Gender, Timestamp};
 use std::time::Instant;
 struct Lcg(u64);
 impl Lcg {

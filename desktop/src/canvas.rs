@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use bloodline_core::Id;
-use bloodline_core::layout::{
+use famille_core::Id;
+use famille_core::layout::{
     DOVE, DOVE_SIZE, Fill, Layout, PHOTO_SIZE, PHOTO_SPACE, PathOp, PersonBox, Role, TOGGLE_SIZE,
     Toggle,
 };
@@ -83,7 +83,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for TreeCanvas {
-        const NAME: &'static str = "BloodlineTreeCanvas";
+        const NAME: &'static str = "FamilleTreeCanvas";
         type Type = super::TreeCanvas;
         type ParentType = gtk::Widget;
     }
@@ -148,7 +148,7 @@ impl Canvas {
     }
 
     /// Decodes any profile photos the document has that aren't cached yet.
-    pub fn sync_photos(&self, document: &bloodline_core::Document) {
+    pub fn sync_photos(&self, document: &famille_core::Document) {
         let mut s = self.state();
         let mut changed = false;
         for p in document.tree.living_people().map(|(_, p)| p) {
