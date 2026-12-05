@@ -45,6 +45,18 @@
     <color type="primary" scheme_preference="dark">#7a1220</color>
   </branding>
   <releases>
+    <release version="1.1.0" date="2026-12-06" type="stable">
+      <description>
+        <p>Bloodline is now called Famille. Trees are saved as .famille files; .bloodline files still open.</p>
+        <ul>
+          <li>The whole family is drawn around the home person; selecting someone no longer moves the tree</li>
+          <li>Fold a family's children (− / +N) or a person's parents (− / ↑) to keep big trees manageable</li>
+          <li>"Make Home Person" replaces "This Is Me" and "Set as Starting Person"</li>
+          <li>Selecting someone shows what is known about them; Edit opens the full form</li>
+          <li>Deceased people keep their colours and get a small dove</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.2" date="2026-12-02" type="stable">
       <description>
         <ul>
