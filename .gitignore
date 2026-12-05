@@ -1,7 +1,8 @@
 # Personal family data (real exports used for testing). Never commit.
 /private/
+*.famille
 *.bloodline
-!/core/tests/fixtures/**/*.bloodline
+!/core/tests/fixtures/**/*.famille
 
 # Rust
 /target/

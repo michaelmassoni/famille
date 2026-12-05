@@ -159,49 +159,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bloodline-cli"
-version = "1.0.2"
-dependencies = [
- "anyhow",
- "bloodline-core",
- "clap",
-]
-
-[[package]]
-name = "bloodline-core"
-version = "1.0.2"
-dependencies = [
- "image",
- "jiff",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "bloodline-desktop"
-version = "1.0.2"
-dependencies = [
- "bloodline-core",
- "cairo-rs",
- "gtk4",
- "libadwaita",
- "pangocairo",
-]
-
-[[package]]
-name = "bloodline-ffi"
-version = "1.0.2"
-dependencies = [
- "bloodline-core",
- "thiserror",
- "uniffi",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -418,6 +375,49 @@ checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
  "windows-sys",
+]
+
+[[package]]
+name = "famille-cli"
+version = "1.0.2"
+dependencies = [
+ "anyhow",
+ "clap",
+ "famille-core",
+]
+
+[[package]]
+name = "famille-core"
+version = "1.0.2"
+dependencies = [
+ "image",
+ "jiff",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "famille-desktop"
+version = "1.0.2"
+dependencies = [
+ "cairo-rs",
+ "famille-core",
+ "gtk4",
+ "libadwaita",
+ "pangocairo",
+]
+
+[[package]]
+name = "famille-ffi"
+version = "1.0.2"
+dependencies = [
+ "famille-core",
+ "thiserror",
+ "uniffi",
 ]
 
 [[package]]

@@ -2,14 +2,15 @@
 //! The wording, defaults and rules come from the core (`describe`, `edit`), so the app shows and
 //! does what the desktop does.
 
-use bloodline_core::describe::{
+use famille_core::describe::{
     self, DATE_KEPT_AS_TEXT, GENDERS, PARENT_KINDS, PARTNERSHIP_KINDS, date_text,
 };
-use bloodline_core::edit::{self, EditError, Relative};
-use bloodline_core::model::{Event, Gender, Id, NAMED_COLOURS, Partnership, Person, Tree};
-use bloodline_core::{layout, photo};
+use famille_core::edit::{self, EditError, Relative};
+use famille_core::index::Index;
+use famille_core::model::{Event, Gender, Id, NAMED_COLOURS, Partnership, Person, Tree};
+use famille_core::{layout, photo};
 
-use crate::{BloodlineError, Session, parse_id};
+use crate::{FamilleError, Session, parse_id};
 
 /// The person's text fields, as the form shows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -238,11 +239,29 @@ pub struct CustomValue {
 }
 
 /// Everything the person screen shows.
+/// A close relative in the read-only view: "Mother", "Married · former", "Son".
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FamilyMember {
+    pub role: String,
+    pub person: String,
+    pub name: String,
+}
+
+/// One line of the read-only details: "Born" "14 July 1968, Leeds", under "Life".
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FactInfo {
+    pub section: String,
+    pub label: String,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PersonDetails {
     pub id: String,
     pub name: String,
-    /// "Your father · 1930–2005".
+    /// No name of their own: [`Self::name`] says who they are ("Ann Smith’s mother").
+    pub unnamed: bool,
+    /// "Father · 1930–2005".
     pub subtitle: String,
     pub initials: String,
     /// The photo's media id.
@@ -255,8 +274,12 @@ pub struct PersonDetails {
     pub colour: u32,
     /// Whether a colour label shows on the tree (only when boxes are coloured by label).
     pub colour_shown: bool,
-    pub is_start: bool,
-    pub is_me: bool,
+    /// Whether they are the home person (`format.md`).
+    pub is_home: bool,
+    /// What is known about them, for the read-only view: only fields with a value.
+    pub facts: Vec<FactInfo>,
+    /// Parents, partners and children, for the read-only view.
+    pub family: Vec<FamilyMember>,
     /// The Add buttons that apply.
     pub can_add: Vec<NewRelative>,
     pub can_add_existing_parent: bool,
@@ -271,7 +294,7 @@ pub struct PersonDetails {
 pub struct ListedPerson {
     pub id: String,
     pub name: String,
-    /// "Your aunt · b. 1957".
+    /// "Aunt · b. 1957".
     pub detail: String,
 }
 
@@ -319,24 +342,26 @@ fn capitalise(s: &str) -> String {
         .unwrap_or_default()
 }
 
-fn edit_error(e: EditError) -> BloodlineError {
-    BloodlineError::Edit {
+fn edit_error(e: EditError) -> FamilleError {
+    FamilleError::Edit {
         reason: capitalise(&e.to_string()),
     }
 }
 
-fn person_id(tree: &Tree, s: &str) -> Result<Id, BloodlineError> {
+fn person_id(tree: &Tree, s: &str) -> Result<Id, FamilleError> {
     parse_id(s)
         .filter(|id| tree.person(*id).is_some())
-        .ok_or_else(|| BloodlineError::NoSuchPerson { id: s.to_owned() })
+        .ok_or_else(|| FamilleError::NoSuchPerson { id: s.to_owned() })
 }
 
-fn record_id(s: &str) -> Result<Id, BloodlineError> {
+fn record_id(s: &str) -> Result<Id, FamilleError> {
     parse_id(s).ok_or_else(|| edit_error(EditError::NoSuchRecord))
 }
 
 fn details(tree: &Tree, id: Id) -> PersonDetails {
     let p = &tree.people[&id];
+    // Built once: unnamed people among the partners and parents are named after relatives.
+    let index = Index::new(tree);
     let partners = tree
         .partnerships_of(id)
         .into_iter()
@@ -345,10 +370,7 @@ fn details(tree: &Tree, id: Id) -> PersonDetails {
             Some(PartnerInfo {
                 partnership: pid.to_string(),
                 person: other.to_string(),
-                name: tree
-                    .person(other)
-                    .map(Person::display_name)
-                    .unwrap_or_default(),
+                name: describe::name_with(&index, other),
                 status: describe::partnership_status(pp),
                 kind: PARTNERSHIP_KINDS
                     .iter()
@@ -381,7 +403,7 @@ fn details(tree: &Tree, id: Id) -> PersonDetails {
                     let pp = tree.person(*pid)?;
                     Some(ParentInfo {
                         person: pid.to_string(),
-                        name: pp.display_name(),
+                        name: describe::name_with(&index, *pid),
                         role: describe::parent_role(s.kind(), pp.gender).to_owned(),
                     })
                 })
@@ -399,9 +421,14 @@ fn details(tree: &Tree, id: Id) -> PersonDetails {
     };
     PersonDetails {
         id: id.to_string(),
-        name: p.display_name(),
+        name: describe::name_with(&index, id),
+        unnamed: !describe::has_name(p),
         subtitle: describe::subtitle(tree, id),
-        initials: layout::box_names(p, &tree.settings.names).1,
+        initials: if describe::has_name(p) {
+            layout::box_names(p, &tree.settings.names).1
+        } else {
+            "?".to_owned()
+        },
         photo: p
             .photo
             .filter(|m| tree.media.get(m).is_some_and(|m| !m.meta.deleted))
@@ -419,9 +446,24 @@ fn details(tree: &Tree, id: Id) -> PersonDetails {
             })
             .collect(),
         colour: colour as u32,
-        colour_shown: tree.settings.colour_by == bloodline_core::model::ColourBy::Colour,
-        is_start: tree.settings.default_focus == Some(id),
-        is_me: tree.settings.me == Some(id),
+        colour_shown: tree.settings.colour_by == famille_core::model::ColourBy::Colour,
+        is_home: tree.home() == Some(id),
+        facts: describe::facts(tree, id)
+            .into_iter()
+            .map(|f| FactInfo {
+                section: f.section.to_owned(),
+                label: f.label,
+                value: f.value,
+            })
+            .collect(),
+        family: describe::family(tree, id)
+            .into_iter()
+            .map(|(role, p)| FamilyMember {
+                role,
+                person: p.to_string(),
+                name: describe::name_with(&index, p),
+            })
+            .collect(),
         can_add: NEW_RELATIVES
             .into_iter()
             .filter(|r| edit::can_add(tree, id, r.relative().0))
@@ -458,7 +500,7 @@ fn listed(l: describe::Listed) -> ListedPerson {
 #[uniffi::export]
 impl Session {
     /// Everything the person screen shows about `person`.
-    pub fn details(&self, person: String) -> Result<PersonDetails, BloodlineError> {
+    pub fn details(&self, person: String) -> Result<PersonDetails, FamilleError> {
         let st = self.state();
         let tree = st.editor.tree();
         Ok(details(tree, person_id(tree, &person)?))
@@ -491,14 +533,14 @@ impl Session {
             .collect()
     }
 
-    /// Changes one text field. A date Bloodline doesn't understand is kept as written, and the
+    /// Changes one text field. A date Famille doesn't understand is kept as written, and the
     /// returned notice says so.
     pub fn set_text(
         &self,
         person: String,
         field: TextField,
         value: String,
-    ) -> Result<Option<String>, BloodlineError> {
+    ) -> Result<Option<String>, FamilleError> {
         let mut notice = None;
         self.update_person(&person, |p| {
             if let Some(e) = field.event(p) {
@@ -518,14 +560,14 @@ impl Session {
     }
 
     /// `gender` is an index into [`Choices::genders`].
-    pub fn set_gender(&self, person: String, gender: u32) -> Result<(), BloodlineError> {
+    pub fn set_gender(&self, person: String, gender: u32) -> Result<(), FamilleError> {
         let g = GENDERS.get(gender as usize).and_then(|(_, g)| *g);
         self.update_person(&person, |p| p.gender = g)
     }
 
     /// Marks someone as having died, or not. Turning it off also clears their death and burial
     /// details, which would otherwise still say they died.
-    pub fn set_deceased(&self, person: String, deceased: bool) -> Result<(), BloodlineError> {
+    pub fn set_deceased(&self, person: String, deceased: bool) -> Result<(), FamilleError> {
         self.update_person(&person, |p| {
             p.deceased = deceased;
             if !deceased {
@@ -537,7 +579,7 @@ impl Session {
     }
 
     /// `colour` is an index into [`Choices::colours`]; "Other" keeps a colour set elsewhere.
-    pub fn set_colour(&self, person: String, colour: u32) -> Result<(), BloodlineError> {
+    pub fn set_colour(&self, person: String, colour: u32) -> Result<(), FamilleError> {
         let i = colour as usize;
         if i > NAMED_COLOURS.len() {
             return Ok(());
@@ -553,7 +595,7 @@ impl Session {
         person: String,
         field: String,
         value: String,
-    ) -> Result<(), BloodlineError> {
+    ) -> Result<(), FamilleError> {
         let fid = record_id(&field)?;
         let value = value.trim().to_owned();
         self.update_person(&person, |p| {
@@ -571,7 +613,7 @@ impl Session {
         &self,
         person: String,
         relative: NewRelative,
-    ) -> Result<String, BloodlineError> {
+    ) -> Result<String, FamilleError> {
         let mut st = self.state();
         let id = person_id(st.editor.tree(), &person)?;
         let (r, g) = relative.relative();
@@ -582,11 +624,7 @@ impl Session {
     }
 
     /// Makes `other`, already in the tree, a current partner of `person`.
-    pub fn add_existing_partner(
-        &self,
-        person: String,
-        other: String,
-    ) -> Result<(), BloodlineError> {
+    pub fn add_existing_partner(&self, person: String, other: String) -> Result<(), FamilleError> {
         let mut st = self.state();
         let a = person_id(st.editor.tree(), &person)?;
         let b = person_id(st.editor.tree(), &other)?;
@@ -597,11 +635,7 @@ impl Session {
     }
 
     /// Makes `parent`, already in the tree, one of `person`'s parents.
-    pub fn add_existing_parent(
-        &self,
-        person: String,
-        parent: String,
-    ) -> Result<(), BloodlineError> {
+    pub fn add_existing_parent(&self, person: String, parent: String) -> Result<(), FamilleError> {
         let mut st = self.state();
         let child = person_id(st.editor.tree(), &person)?;
         let parent = person_id(st.editor.tree(), &parent)?;
@@ -611,23 +645,19 @@ impl Session {
     }
 
     /// Deletes a person, with their partnerships and parent links (undoable).
-    pub fn delete_person(&self, person: String) -> Result<(), BloodlineError> {
+    pub fn delete_person(&self, person: String) -> Result<(), FamilleError> {
         let mut st = self.state();
         let id = person_id(st.editor.tree(), &person)?;
         st.editor.delete_person(id).map_err(edit_error)
     }
 
-    /// Makes `person` the one the tree opens on.
-    pub fn set_start_person(&self, person: String) -> Result<(), BloodlineError> {
-        self.update_settings(&person, |s, id| s.default_focus = Some(id))
+    /// Makes `person` the home person: the tree is drawn around them and labels are worded
+    /// from their point of view.
+    pub fn set_home(&self, person: String) -> Result<(), FamilleError> {
+        self.update_settings(&person, |s, id| s.set_home(id))
     }
 
-    /// Makes `person` "me": relationships are worded from their point of view.
-    pub fn set_me(&self, person: String) -> Result<(), BloodlineError> {
-        self.update_settings(&person, |s, id| s.me = Some(id))
-    }
-
-    pub fn move_in_birth_order(&self, person: String, earlier: bool) -> Result<(), BloodlineError> {
+    pub fn move_in_birth_order(&self, person: String, earlier: bool) -> Result<(), FamilleError> {
         let mut st = self.state();
         let id = person_id(st.editor.tree(), &person)?;
         st.editor
@@ -636,8 +666,8 @@ impl Session {
     }
 
     /// Sets the profile photo from image bytes (any common format; the core shrinks it).
-    pub fn set_photo(&self, person: String, image: Vec<u8>) -> Result<(), BloodlineError> {
-        let prepared = photo::prepare(&image).map_err(|e| BloodlineError::Edit {
+    pub fn set_photo(&self, person: String, image: Vec<u8>) -> Result<(), FamilleError> {
+        let prepared = photo::prepare(&image).map_err(|e| FamilleError::Edit {
             reason: capitalise(&e.to_string()),
         })?;
         let mut st = self.state();
@@ -648,18 +678,14 @@ impl Session {
             .map_err(edit_error)
     }
 
-    pub fn remove_photo(&self, person: String) -> Result<(), BloodlineError> {
+    pub fn remove_photo(&self, person: String) -> Result<(), FamilleError> {
         let mut st = self.state();
         let id = person_id(st.editor.tree(), &person)?;
         st.editor.remove_photo(id).map_err(edit_error)
     }
 
     /// `kind` is an index into [`Choices::partnership_kinds`].
-    pub fn set_partnership_kind(
-        &self,
-        partnership: String,
-        kind: u32,
-    ) -> Result<(), BloodlineError> {
+    pub fn set_partnership_kind(&self, partnership: String, kind: u32) -> Result<(), FamilleError> {
         let k = PARTNERSHIP_KINDS
             .get(kind as usize)
             .ok_or(edit_error(EditError::NoSuchRecord))?
@@ -672,7 +698,7 @@ impl Session {
         &self,
         partnership: String,
         current: bool,
-    ) -> Result<(), BloodlineError> {
+    ) -> Result<(), FamilleError> {
         self.update_partnership(&partnership, |p| p.current = current)
             .map(|_| ())
     }
@@ -683,7 +709,7 @@ impl Session {
         partnership: String,
         date: PartnershipDate,
         value: String,
-    ) -> Result<Option<String>, BloodlineError> {
+    ) -> Result<Option<String>, FamilleError> {
         let understood = self.update_partnership(&partnership, |p| {
             describe::set_date_text(date.event(p), &value)
         })?;
@@ -694,14 +720,14 @@ impl Session {
         &self,
         partnership: String,
         place: String,
-    ) -> Result<(), BloodlineError> {
+    ) -> Result<(), FamilleError> {
         self.update_partnership(&partnership, |p| {
             p.events.marriage.place = place.trim().to_owned()
         })
         .map(|_| ())
     }
 
-    pub fn remove_partnership(&self, partnership: String) -> Result<(), BloodlineError> {
+    pub fn remove_partnership(&self, partnership: String) -> Result<(), FamilleError> {
         let id = record_id(&partnership)?;
         self.state()
             .editor
@@ -710,12 +736,7 @@ impl Session {
     }
 
     /// `kind` is an index into [`Choices::parent_kinds`]; `rank` picks the parent set.
-    pub fn set_parent_kind(
-        &self,
-        person: String,
-        rank: u8,
-        kind: u32,
-    ) -> Result<(), BloodlineError> {
+    pub fn set_parent_kind(&self, person: String, rank: u8, kind: u32) -> Result<(), FamilleError> {
         let kind = PARENT_KINDS
             .get(kind as usize)
             .ok_or(edit_error(EditError::NoSuchRecord))?
@@ -755,11 +776,7 @@ impl Session {
 }
 
 impl Session {
-    fn update_person(
-        &self,
-        person: &str,
-        f: impl FnOnce(&mut Person),
-    ) -> Result<(), BloodlineError> {
+    fn update_person(&self, person: &str, f: impl FnOnce(&mut Person)) -> Result<(), FamilleError> {
         let mut st = self.state();
         let id = person_id(st.editor.tree(), person)?;
         let mut p = st.editor.tree().people[&id].clone();
@@ -771,7 +788,7 @@ impl Session {
         &self,
         partnership: &str,
         f: impl FnOnce(&mut Partnership) -> R,
-    ) -> Result<R, BloodlineError> {
+    ) -> Result<R, FamilleError> {
         let id = record_id(partnership)?;
         let mut st = self.state();
         let mut p = st
@@ -790,8 +807,8 @@ impl Session {
     fn update_settings(
         &self,
         person: &str,
-        f: impl FnOnce(&mut bloodline_core::model::Settings, Id),
-    ) -> Result<(), BloodlineError> {
+        f: impl FnOnce(&mut famille_core::model::Settings, Id),
+    ) -> Result<(), FamilleError> {
         let mut st = self.state();
         let id = person_id(st.editor.tree(), person)?;
         let mut s = st.editor.tree().settings.clone();
@@ -812,7 +829,7 @@ mod tests {
     fn edits_a_new_tree() {
         let s = Session::create(" Hale Family ".into(), None);
         assert_eq!(s.tree_name(), "Hale Family");
-        let me = s.start_person().unwrap();
+        let me = s.home_person().unwrap();
         s.set_text(me.clone(), TextField::Given, " Jane ".into())
             .unwrap();
         s.set_text(me.clone(), TextField::Surname, "Hale".into())
@@ -833,7 +850,12 @@ mod tests {
         assert_eq!(text(&d, TextField::Given), "Jane");
         assert_eq!(text(&d, TextField::BirthDate), "5 May 1990");
         assert_eq!(text(&d, TextField::DeathDate), "one winter");
-        assert!(d.deceased && d.is_me && d.is_start);
+        assert!(d.deceased && d.is_home && d.family.is_empty());
+        assert!(
+            d.facts
+                .iter()
+                .any(|f| f.label == "Born" && f.value == "5 May 1990")
+        );
         assert_eq!(choices().genders[d.gender as usize], "Female");
         assert_eq!(d.can_add.len(), 6, "no siblings without parents");
         s.set_deceased(me.clone(), false).unwrap();
@@ -844,7 +866,7 @@ mod tests {
         let dad = s.add_relative(me.clone(), NewRelative::Father).unwrap();
         let d = s.details(dad.clone()).unwrap();
         assert_eq!(text(&d, TextField::Surname), "Hale");
-        assert_eq!(d.subtitle, "Your father");
+        assert_eq!(d.subtitle, "Father");
         let me_details = s.details(me.clone()).unwrap();
         assert!(me_details.can_add.contains(&NewRelative::Sister));
         assert_eq!(me_details.parent_sets[0].parents[0].role, "Father");
@@ -858,7 +880,7 @@ mod tests {
     #[test]
     fn partners_parents_and_settings() {
         let s = Session::create("T".into(), None);
-        let me = s.start_person().unwrap();
+        let me = s.home_person().unwrap();
         let friend = s.add_relative(me.clone(), NewRelative::ExPartner).unwrap();
         let d = s.details(me.clone()).unwrap();
         let p = &d.partners[0];
@@ -899,21 +921,21 @@ mod tests {
         );
         assert!(matches!(
             s.add_existing_parent(other.clone(), me.clone()),
-            Err(BloodlineError::Edit { .. })
+            Err(FamilleError::Edit { .. })
         ));
 
         s.remove_partnership(p.partnership).unwrap();
         assert!(s.details(me.clone()).unwrap().partners.is_empty());
-        s.set_start_person(friend.clone()).unwrap();
-        s.set_me(friend.clone()).unwrap();
-        assert_eq!(s.start_person(), Some(friend.clone()));
+        s.set_home(friend.clone()).unwrap();
+        assert_eq!(s.home_person(), Some(friend.clone()));
+        assert!(s.details(friend.clone()).unwrap().is_home);
         s.set_colour(friend.clone(), 2).unwrap();
         assert_eq!(s.details(friend.clone()).unwrap().colour, 2);
         s.delete_person(friend.clone()).unwrap();
         assert!(!s.has_person(friend));
         assert!(matches!(
             s.set_photo(me, b"not a picture".to_vec()),
-            Err(BloodlineError::Edit { .. })
+            Err(FamilleError::Edit { .. })
         ));
     }
 }

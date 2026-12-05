@@ -13,7 +13,7 @@ val abis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 val cargoTarget: File = repoRoot.resolve("target/android")
 
 android {
-    namespace = "io.github.michaelmassoni.bloodline"
+    namespace = "io.github.michaelmassoni.famille"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
@@ -22,28 +22,28 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "io.github.michaelmassoni.Bloodline"
+        applicationId = "io.github.michaelmassoni.Famille"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
         ndk { abiFilters += abis }
     }
 
     // Release signing comes from the environment, so the key never touches the repository:
-    //   BLOODLINE_KEYSTORE_FILE      path to the PKCS12 keystore
-    //   BLOODLINE_KEYSTORE_PASSWORD  its password (also the key's)
-    //   BLOODLINE_KEY_ALIAS          the key's alias
+    //   FAMILLE_KEYSTORE_FILE      path to the PKCS12 keystore
+    //   FAMILLE_KEYSTORE_PASSWORD  its password (also the key's)
+    //   FAMILLE_KEY_ALIAS          the key's alias
     // Without them a release build is left unsigned (as F-Droid builds it).
-    val keystore = System.getenv("BLOODLINE_KEYSTORE_FILE")
+    val keystore = System.getenv("FAMILLE_KEYSTORE_FILE")
     if (keystore != null) {
         signingConfigs.create("release") {
             storeFile = file(keystore)
-            storePassword = requireNotNull(System.getenv("BLOODLINE_KEYSTORE_PASSWORD")) {
-                "BLOODLINE_KEYSTORE_FILE is set but BLOODLINE_KEYSTORE_PASSWORD is not"
+            storePassword = requireNotNull(System.getenv("FAMILLE_KEYSTORE_PASSWORD")) {
+                "FAMILLE_KEYSTORE_FILE is set but FAMILLE_KEYSTORE_PASSWORD is not"
             }
-            keyAlias = requireNotNull(System.getenv("BLOODLINE_KEY_ALIAS")) {
-                "BLOODLINE_KEYSTORE_FILE is set but BLOODLINE_KEY_ALIAS is not"
+            keyAlias = requireNotNull(System.getenv("FAMILLE_KEY_ALIAS")) {
+                "FAMILLE_KEYSTORE_FILE is set but FAMILLE_KEY_ALIAS is not"
             }
             keyPassword = storePassword
         }
@@ -94,7 +94,7 @@ val rustSources = files(
     repoRoot.resolve("ffi/src"),
 )
 
-// libbloodline_ffi.so for each ABI, built with cargo-ndk (from the flake's Android shell).
+// libfamille_ffi.so for each ABI, built with cargo-ndk (from the flake's Android shell).
 val cargoBuild = tasks.register<Exec>("cargoBuild") {
     inputs.files(rustSources)
     outputs.dir(rustJniLibs)
@@ -104,7 +104,7 @@ val cargoBuild = tasks.register<Exec>("cargoBuild") {
         buildList {
             addAll(listOf("cargo", "ndk", "--platform", "29"))
             abis.forEach { addAll(listOf("-t", it)) }
-            addAll(listOf("-o", rustJniLibs.get().asFile.path, "build", "-p", "bloodline-ffi", "--release"))
+            addAll(listOf("-o", rustJniLibs.get().asFile.path, "build", "-p", "famille-ffi", "--release"))
         },
     )
 }
@@ -117,8 +117,8 @@ val uniffiBindings = tasks.register<Exec>("uniffiBindings") {
     workingDir = repoRoot
     environment("CARGO_TARGET_DIR", cargoTarget.path)
     commandLine(
-        "cargo", "run", "--quiet", "-p", "bloodline-ffi", "--bin", "uniffi-bindgen", "--",
-        "generate", "--library", rustJniLibs.get().file("arm64-v8a/libbloodline_ffi.so").asFile.path,
+        "cargo", "run", "--quiet", "-p", "famille-ffi", "--bin", "uniffi-bindgen", "--",
+        "generate", "--library", rustJniLibs.get().file("arm64-v8a/libfamille_ffi.so").asFile.path,
         "--language", "kotlin", "--no-format", "--out-dir", uniffiKotlin.get().asFile.path,
     )
 }

@@ -1,4 +1,4 @@
-package io.github.michaelmassoni.bloodline
+package io.github.michaelmassoni.famille
 
 import android.content.Intent
 import android.net.Uri
@@ -59,7 +59,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -92,9 +94,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.michaelmassoni.bloodline.core.Choices
-import io.github.michaelmassoni.bloodline.core.ConflictInfo
-import io.github.michaelmassoni.bloodline.core.choices
+import io.github.michaelmassoni.famille.core.Choices
+import io.github.michaelmassoni.famille.core.ConflictInfo
+import io.github.michaelmassoni.famille.core.choices
 import kotlinx.coroutines.flow.filter
 
 class MainActivity : ComponentActivity() {
@@ -107,7 +109,7 @@ class MainActivity : ComponentActivity() {
             val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
             if (uri != null) model.open(uri) else model.reopenLast()
         }
-        setContent { BloodlineTheme { BloodlineScreen(model) } }
+        setContent { FamilleTheme { FamilleScreen(model) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -130,7 +132,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun BloodlineTheme(content: @Composable () -> Unit) {
+fun FamilleTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val colours = when {
@@ -144,7 +146,7 @@ fun BloodlineTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun BloodlineScreen(model: TreeViewModel) {
+fun FamilleScreen(model: TreeViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val pages by model.pages.collectAsStateWithLifecycle()
     val recent by model.recent.collectAsStateWithLifecycle()
@@ -156,6 +158,17 @@ fun BloodlineScreen(model: TreeViewModel) {
             model.messageShown()
             snackbar.showSnackbar(it)
         }
+    }
+    // Someone the drawing can't reach by opening folds (search, a picker).
+    LaunchedEffect(state.offerHome) {
+        val person = state.offerHome ?: return@LaunchedEffect
+        model.offerHomeShown()
+        val result = snackbar.showSnackbar(
+            "They aren’t in this view",
+            actionLabel = "Make home person",
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) model.makeHome(person)
     }
     BackHandler(enabled = pages.size > 1) { model.back() }
 
@@ -192,12 +205,12 @@ private fun TreeScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { model.open(it) }
     }
-    // Sync apps don't always know the Bloodline MIME type, so accept any file; the core checks.
-    val openFile = { picker.launch(arrayOf("application/vnd.bloodline+zip", "application/zip", "*/*")) }
+    // Sync apps don't always know the Famille MIME type, so accept any file; the core checks.
+    val openFile = { picker.launch(arrayOf("application/vnd.famille+zip", "application/vnd.bloodline+zip", "application/zip", "*/*")) }
     var newName by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingName by rememberSaveable { mutableStateOf("") }
     val creator = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/vnd.bloodline+zip"),
+        ActivityResultContracts.CreateDocument("application/vnd.famille+zip"),
     ) { uri -> uri?.let { model.create(pendingName, it) } }
 
     // The sheet is pulled up exactly when a person page is open, whichever moved first: the
@@ -254,7 +267,7 @@ private fun TreeScreen(
                         }
                         UndoRedo(model, state)
                         IconButton(onClick = model::goHome) {
-                            Icon(Icons.Filled.Home, contentDescription = "Back to start")
+                            Icon(Icons.Filled.Home, contentDescription = "Home person")
                         }
                     }
                 },
@@ -302,10 +315,13 @@ private fun TreeScreen(
                     layout != null && focus != null -> {
                         TreeCanvas(
                             layout = layout,
-                            focus = focus,
+                            selected = focus,
+                            anchor = state.anchor,
+                            centre = state.centre,
                             photos = state.photos,
-                            // Tap someone to centre the tree on them; tap them again for details.
+                            // Tap someone to select them; tap them again for their details.
                             onSelect = { p -> if (p == focus) model.show(p) else model.focus(p) },
+                            onToggle = model::toggle,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Notices(state, model, Modifier.align(Alignment.TopCenter))
@@ -325,7 +341,7 @@ private fun TreeScreen(
             onCreate = {
                 pendingName = name.trim().ifEmpty { "Family" }
                 newName = null
-                creator.launch("$pendingName.bloodline")
+                creator.launch("$pendingName.famille")
             },
         )
     }
@@ -354,7 +370,7 @@ private fun TreeSwitcher(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                state.name.ifEmpty { "Bloodline" },
+                state.name.ifEmpty { "Famille" },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
@@ -404,9 +420,9 @@ private fun TreeSwitcher(
 @Composable
 private fun Notices(state: TreeState, model: TreeViewModel, modifier: Modifier) {
     val lines = buildList {
-        if (state.readOnly) add("Made by a newer Bloodline: view only.")
+        if (state.readOnly) add("Made by a newer Famille: view only.")
         else if (!state.canWrite) {
-            add("Opened from another app, so Bloodline can't save to it. To make changes, open it with Open.")
+            add("Opened from another app, so Famille can't save to it. To make changes, open it with Open.")
         }
         if (state.issues.isNotEmpty()) {
             val n = state.issues.size
@@ -505,7 +521,7 @@ private fun Welcome(openFile: () -> Unit, newTree: () -> Unit, modifier: Modifie
     ) {
         Text("Your family tree", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Open a .bloodline file, or start a new tree. It can be in any folder, including " +
+            "Open a .famille file, or start a new tree. It can be in any folder, including " +
                 "one your sync app keeps up to date.",
             textAlign = TextAlign.Center,
         )

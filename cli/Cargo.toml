@@ -1,6 +1,6 @@
 [package]
-name = "bloodline-cli"
-description = "Command-line tool for inspecting, importing and rendering Bloodline files"
+name = "famille-cli"
+description = "Command-line tool for inspecting, importing and rendering Famille files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,12 +8,12 @@ repository.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "bloodline"
+name = "famille"
 path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"
-bloodline-core = { path = "../core" }
+famille-core = { path = "../core" }
 clap = { version = "4.6.10", features = ["derive"] }
 
 [lints]

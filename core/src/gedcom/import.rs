@@ -148,7 +148,7 @@ pub fn import(bytes: &[u8], ids: &mut IdSource, now: Timestamp) -> Import {
             .into_iter()
             .find(|u| !u.is_empty())
             .map(str::to_owned);
-        // A Bloodline export carries each person's id as their UID: reuse it.
+        // A Famille export carries each person's id as their UID: reuse it.
         let id = uid
             .as_deref()
             .and_then(|u| Uuid::parse_str(u).ok())
@@ -466,7 +466,7 @@ pub fn import(bytes: &[u8], ids: &mut IdSource, now: Timestamp) -> Import {
         }
     }
 
-    // The starting person: Bloodline's _ROOT, Family Echo's SUBM pointing at a person, or the
+    // The starting person: Famille's _ROOT, Family Echo's SUBM pointing at a person, or the
     // first person in the file.
     let root = head.and_then(|h| {
         ["_ROOT", "SUBM"].iter().find_map(|t| {
@@ -579,7 +579,7 @@ pub fn import_gedzip(
     now: Timestamp,
 ) -> Result<Import, FileError> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|e| FileError::NotBloodline(format!("not a GEDZIP archive ({e})")))?;
+        .map_err(|e| FileError::NotFamille(format!("not a GEDZIP archive ({e})")))?;
     let name = if zip.by_name("gedcom.ged").is_ok() {
         "gedcom.ged".to_owned()
     } else {

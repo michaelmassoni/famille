@@ -1,7 +1,7 @@
-# The `.bloodline` file format, version 1
+# The `.famille` file format, version 1
 
-A `.bloodline` file holds one family tree: people, partnerships, parent links, custom fields,
-photos and attached files. Both apps read and write exactly this format through `bloodline-core`.
+A `.famille` file holds one family tree: people, partnerships, parent links, custom fields,
+photos and attached files. Both apps read and write exactly this format through `famille-core`.
 This document is the contract; the code follows it, and a change here comes first.
 
 Goals, in priority order:
@@ -16,7 +16,7 @@ A standard zip archive (deflate or stored; no encryption, no zip64 needed under 
 
 | Entry | Required | Contents |
 |---|---|---|
-| `mimetype` | yes, **first**, **stored** (uncompressed) | `application/vnd.bloodline+zip`, no newline |
+| `mimetype` | yes, **first**, **stored** (uncompressed) | `application/vnd.famille+zip`, no newline |
 | `tree.json` | yes | The tree (below). UTF-8, no BOM. Deflated. |
 | `media/<uuid>.<ext>` | no | Photos and attached files, one per `media` record. Stored, not deflated (already compressed). |
 
@@ -27,6 +27,14 @@ A standard zip archive (deflate or stored; no encryption, no zip64 needed under 
 - Entry names are UTF-8 with `/` separators. A reader rejects names containing `..`, a leading
   `/` or a backslash.
 
+### Files from before the rename
+
+The app was called Bloodline until December 2026. Its files are the same format under the old
+names: the `.bloodline` extension, `application/vnd.bloodline+zip` in `mimetype` and
+`"format": "bloodline"` in `tree.json`. Readers accept both names. Writers always write the new
+ones, except that a file keeps the name it already has, so a sync service never sees it deleted
+and recreated. Conflict copies are found by the open file's own extension.
+
 ## `tree.json`
 
 Pretty-printed with two-space indentation, object keys sorted, a trailing newline. Saving a file
@@ -34,7 +42,7 @@ without changes gives a byte-identical `tree.json`, so diffs show only real edit
 
 ```json
 {
-  "format": "bloodline",
+  "format": "famille",
   "version": 1,
   "id": "0193b7e2-…",
   "name": "My Family",
@@ -48,7 +56,8 @@ without changes gives a byte-identical `tree.json`, so diffs show only real edit
 }
 ```
 
-- `format` must be `"bloodline"`. `version` is an integer (see Versioning).
+- `format` must be `"famille"` (or `"bloodline"`: see "Files from before the rename").
+  `version` is an integer (see Versioning).
 - `id` identifies the tree, so two copies of the same tree can be recognised as such when merging.
 - Each collection is an object keyed by the record's id, which keeps diffs and merges per record.
 
@@ -263,15 +272,21 @@ and recent files.
 }
 ```
 
-- `defaultFocus` is who the tree opens on and "Back to start" returns to. `me` is the person
-  relationship labels are worded from when no one else is focused ("my cousin").
+- `defaultFocus` is the **home person**: the tree is drawn around them, Home returns to them, and
+  relationship labels are worded from their point of view (`layout.md`, `relationships.md`).
+  Apps set it with "Make home person".
+- `me` is from before the home person (when "This is me" and the starting person were separate).
+  Apps no longer read it except as the home person when `defaultFocus` is missing, and setting
+  the home person sets `me` to the same person, so older versions word labels the same way.
+- `generations` was the depth of the old partial view. It is no longer used; like any key, it is
+  kept as it is.
 - `names.show`: `now`, `birth`, `nowAndBirth` or `birthAndNow`. How names and `colourBy` change the
   boxes is in `layout.md` ("Names and colours").
 - `colourBy`: `gender`, `living`, `colour` (the person's colour label) or `none`.
 
 ## Saving
 
-- **Desktop:** write the whole zip to `<name>.bloodline.tmp` in the same directory, fsync it,
+- **Desktop:** write the whole zip to `<name>.famille.tmp` in the same directory, fsync it,
   then rename it over the original (atomic on the same file system).
 - **Android (SAF):** copy the current file to the app's private backup directory, then write
   through `openOutputStream(uri, "wt")`. If the write fails, restore from the backup.
@@ -283,8 +298,8 @@ and recent files.
 ## Merging
 
 Sync services resolve simultaneous edits by keeping both copies, for example
-`Family.sync-conflict-20261201-123456-ABC1234.bloodline` (Syncthing) or
-`Family (conflicted copy 2026-12-01).bloodline` (Nextcloud, OpenCloud). Bloodline merges them back.
+`Family.sync-conflict-20261201-123456-ABC1234.famille` (Syncthing) or
+`Family (conflicted copy 2026-12-01).famille` (Nextcloud, OpenCloud). Famille merges them back.
 
 - **Base:** each app keeps, privately, the last few (5) versions of `tree.json` it loaded or saved
   for each tree `id`. The newest is the common ancestor for changes found on disk, which makes
@@ -323,7 +338,7 @@ Sync services resolve simultaneous edits by keeping both copies, for example
 
 The FamilyScript importer is exact. Every FamilyScript fact has a home:
 
-| FamilyScript | Bloodline |
+| FamilyScript | Famille |
 |---|---|
 | `i` id | `externalIds.familyecho` |
 | `p` / `n` / `N` / `T` / `J` | `name.given` / `birthGiven` / `nickname` / `title` / `suffix` |
@@ -352,10 +367,10 @@ hyphenated range `a-b` becomes `a/b`. For example, `00001106` → `XXXX-11-06`,
 
 ## Mapping to and from GEDCOM
 
-Bloodline reads GEDCOM 5.5.1 and 7.0 (`.ged`) and GEDZIP (`.gdz`), and writes GEDCOM 7.0 by
+Famille reads GEDCOM 5.5.1 and 7.0 (`.ged`) and GEDZIP (`.gdz`), and writes GEDCOM 7.0 by
 default, 5.5.1 for older programs, or GEDZIP with photos. The code is in `core/src/gedcom/`.
 
-| Bloodline | GEDCOM |
+| Famille | GEDCOM |
 |---|---|
 | Person | `INDI`, with `UID` (7.0) or `_UID` (5.5.1) set to the person's id, so re-importing keeps ids |
 | `name.given`, `title`, `nickname`, `suffix` | `NAME` value and `GIVN`, `NPFX`, `NICK`, `NSFX` |
@@ -374,7 +389,7 @@ default, 5.5.1 for older programs, or GEDZIP with photos. The code is in `core/s
 | co-parents with no partnership | a `FAM` marked `_COPARENTS Y`, so re-importing doesn't invent a partnership |
 | dates | `14 JUL 1968`, `ABT`, `BEF`, `AFT`, `BET … AND …`, `BCE`/`B.C.`; dates GEDCOM can't express (a birthday with no year) go in `PHRASE` (7.0) or `(…)` (5.5.1) |
 
-On import, structures Bloodline doesn't map are kept verbatim in the record's `extra.gedcom`
+On import, structures Famille doesn't map are kept verbatim in the record's `extra.gedcom`
 and written back on export. `CHAN`, `CREA` and `RIN` are dropped. Partnership `kind` comes from the
 events (annulled, divorced, married, engaged), or `Relationship` for Family Echo's unmarried
 couples with a start date.

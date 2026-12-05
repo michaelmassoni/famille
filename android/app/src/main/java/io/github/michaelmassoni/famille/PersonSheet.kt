@@ -1,4 +1,4 @@
-package io.github.michaelmassoni.bloodline
+package io.github.michaelmassoni.famille
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -27,6 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
@@ -51,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,17 +67,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.michaelmassoni.bloodline.core.Choices
-import io.github.michaelmassoni.bloodline.core.NewRelative
-import io.github.michaelmassoni.bloodline.core.PartnerInfo
-import io.github.michaelmassoni.bloodline.core.PartnershipDate
-import io.github.michaelmassoni.bloodline.core.PersonDetails
-import io.github.michaelmassoni.bloodline.core.TextField
+import io.github.michaelmassoni.famille.core.Choices
+import io.github.michaelmassoni.famille.core.NewRelative
+import io.github.michaelmassoni.famille.core.PartnerInfo
+import io.github.michaelmassoni.famille.core.PartnershipDate
+import io.github.michaelmassoni.famille.core.PersonDetails
+import io.github.michaelmassoni.famille.core.TextField
 
 /** The Add buttons, as the desktop words them. */
 val RelativeLabels = listOf(
@@ -115,6 +121,8 @@ fun PersonSheet(
             BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
             Header(model, d, state, expanded)
         }
+        // Read only at first; Edit opens the full form (a new relative opens straight in it).
+        var editing by rememberSaveable(d.id) { mutableStateOf(fresh) }
         Column(
             Modifier
                 .weight(1f, fill = false)
@@ -122,7 +130,23 @@ fun PersonSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
-            Form(model, d, fresh, state.editable, choices)
+            if (state.editable) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    FilledTonalButton(onClick = { editing = !editing }) {
+                        Icon(
+                            if (editing) Icons.Filled.Check else Icons.Filled.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(if (editing) "Done" else "Edit", Modifier.padding(start = 6.dp))
+                    }
+                }
+            }
+            if (editing && state.editable) {
+                Form(model, d, fresh, state.editable, choices)
+            } else {
+                Details(model, d)
+            }
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -192,7 +216,15 @@ private fun Header(model: TreeViewModel, d: PersonDetails, state: TreeState, exp
             Modifier.clickable(enabled = expanded && editable, onClick = choosePhoto),
         )
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-            Text(d.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                d.name,
+                style = MaterialTheme.typography.titleLarge,
+                // Someone unnamed is called after a relative ("Ann Smith’s mother"): a hint, not a name.
+                fontStyle = if (d.unnamed) FontStyle.Italic else null,
+                color = if (d.unnamed) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (d.subtitle.isNotEmpty()) {
                 Text(
                     d.subtitle,
@@ -256,15 +288,12 @@ private fun Header(model: TreeViewModel, d: PersonDetails, state: TreeState, exp
                         )
                     }
                     HorizontalDivider()
+                    // The tree is drawn around the home person and labels are worded from them.
                     DropdownMenuItem(
-                        text = { Text(if (d.isStart) "Starting person" else "Set as starting person") },
-                        enabled = !d.isStart,
-                        onClick = { menu = false; model.edit { it.setStartPerson(id); null } },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (d.isMe) "This is you" else "This is me") },
-                        enabled = !d.isMe,
-                        onClick = { menu = false; model.edit { it.setMe(id); null } },
+                        text = { Text(if (d.isHome) "Home person" else "Make home person") },
+                        leadingIcon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                        enabled = !d.isHome,
+                        onClick = { menu = false; model.makeHome(id) },
                     )
                     HorizontalDivider()
                     DropdownMenuItem(
@@ -293,6 +322,46 @@ private fun Header(model: TreeViewModel, d: PersonDetails, state: TreeState, exp
 }
 
 private val ClearListItem @Composable get() = ListItemDefaults.colors(containerColor = Color.Transparent)
+
+/**
+ * What is known about a person, read only: only the fields that have a value (the core words
+ * them, `describe::facts`), then their parents, partners and children, each a tap away.
+ */
+@Composable
+private fun Details(model: TreeViewModel, d: PersonDetails) {
+    for ((section, facts) in d.facts.groupBy { it.section }) {
+        Section(section) {
+            for (f in facts) {
+                ListItem(
+                    overlineContent = { Text(f.label) },
+                    headlineContent = { Text(f.value) },
+                    colors = ClearListItem,
+                )
+            }
+        }
+    }
+    if (d.family.isNotEmpty()) {
+        Section("Family") {
+            for (m in d.family) {
+                ListItem(
+                    overlineContent = { Text(m.role) },
+                    headlineContent = { Text(m.name) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                    colors = ClearListItem,
+                    modifier = Modifier.clip(MaterialTheme.shapes.large).clickable { model.show(m.person) },
+                )
+            }
+        }
+    }
+    if (d.facts.isEmpty() && d.family.isEmpty()) {
+        Text(
+            "Nothing recorded yet. Tap Edit to add details.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
 
 @Composable
 private fun Form(
