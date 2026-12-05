@@ -6,10 +6,10 @@ mod common;
 use common::fixture;
 
 #[test]
-fn labels_from_me() {
+fn labels_from_the_home_person() {
     let f = fixture();
     let expect = [
-        ("Me", "you"),
+        ("Me", "home"),
         ("Don", "father"),
         ("Mary", "mother"),
         ("Al", "grandfather"),

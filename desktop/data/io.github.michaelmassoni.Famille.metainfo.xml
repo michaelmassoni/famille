@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.michaelmassoni.Bloodline</id>
+  <id>io.github.michaelmassoni.Famille</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name>Bloodline</name>
+  <name>Famille</name>
   <summary>Keep your family tree in a file you own</summary>
   <developer id="io.github.michaelmassoni">
     <name>Michael Massoni</name>
   </developer>
   <description>
     <p>
-      Bloodline is a simple family tree. The tree is on one side and the selected person's
+      Famille is a simple family tree. The tree is on one side and the selected person's
       details on the other; click anyone and the tree redraws from their point of view, with
       relationship labels such as "great-aunt" or "second cousin once removed".
     </p>
@@ -24,13 +24,13 @@
       <li>Print the tree on one page or across several</li>
     </ul>
   </description>
-  <launchable type="desktop-id">io.github.michaelmassoni.Bloodline.desktop</launchable>
+  <launchable type="desktop-id">io.github.michaelmassoni.Famille.desktop</launchable>
   <provides>
-    <binary>bloodline-desktop</binary>
-    <mediatype>application/vnd.bloodline+zip</mediatype>
+    <binary>famille-desktop</binary>
+    <mediatype>application/vnd.famille+zip</mediatype>
   </provides>
-  <url type="homepage">https://github.com/michaelmassoni/bloodline</url>
-  <url type="bugtracker">https://github.com/michaelmassoni/bloodline/issues</url>
+  <url type="homepage">https://github.com/michaelmassoni/famille</url>
+  <url type="bugtracker">https://github.com/michaelmassoni/famille/issues</url>
   <content_rating type="oars-1.1"/>
   <requires>
     <display_length compare="ge">360</display_length>
@@ -45,6 +45,18 @@
     <color type="primary" scheme_preference="dark">#7a1220</color>
   </branding>
   <releases>
+    <release version="1.1.0" date="2026-12-06" type="stable">
+      <description>
+        <p>Bloodline is now called Famille. Trees are saved as .famille files; .bloodline files still open.</p>
+        <ul>
+          <li>The whole family is drawn around the home person; selecting someone no longer moves the tree</li>
+          <li>Fold a family's children (− / +N) or a person's parents (− / ↑) to keep big trees manageable</li>
+          <li>"Make Home Person" replaces "This Is Me" and "Set as Starting Person"</li>
+          <li>Selecting someone shows what is known about them; Edit opens the full form</li>
+          <li>Deceased people keep their colours and get a small dove</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.2" date="2026-12-02" type="stable">
       <description>
         <ul>
@@ -68,7 +80,7 @@
         <ul>
           <li>A tree drawn from the selected person's point of view, with relationship labels</li>
           <li>Quick editing of people, partners, parents, children and siblings, with undo</li>
-          <li>Photos and attached files, kept inside the .bloodline file</li>
+          <li>Photos and attached files, kept inside the .famille file</li>
           <li>Name and box colour options</li>
           <li>Birthday and anniversary calendar</li>
           <li>Import from Family Echo and GEDCOM; export GEDCOM, PDF, PNG and SVG; printing</li>

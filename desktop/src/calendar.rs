@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use adw::prelude::*;
-use bloodline_core::Tree;
-use bloodline_core::calendar::{self, CalendarOptions, EventKind, MONTH_NAMES};
+use famille_core::Tree;
+use famille_core::calendar::{self, CalendarOptions, EventKind, MONTH_NAMES};
 use gtk::glib;
 
 use crate::window::Ui;

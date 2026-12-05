@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "io.github.michaelmassoni.famille.core"
+cdylib_name = "famille_ffi"
+android = true

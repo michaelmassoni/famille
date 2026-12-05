@@ -276,6 +276,9 @@ impl Person {
             &self.name.surname
         };
         match (given.is_empty(), surname.is_empty()) {
+            (true, true) if !self.name.nickname.trim().is_empty() => {
+                self.name.nickname.trim().to_owned()
+            }
             (true, true) => "Unnamed".to_owned(),
             (false, true) => given.clone(),
             (true, false) => surname.clone(),
@@ -568,6 +571,15 @@ pub struct Settings {
     pub extra: Extra,
 }
 
+impl Settings {
+    /// Makes `id` the home person: `defaultFocus`, and the older `me` alongside it so earlier
+    /// versions word labels the same way (`format.md`).
+    pub fn set_home(&mut self, id: Id) {
+        self.default_focus = Some(id);
+        self.me = Some(id);
+    }
+}
+
 // ---- Tree -----------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -622,13 +634,20 @@ impl Tree {
         self.people.get(&id).filter(|p| !p.is_deleted())
     }
 
-    /// Whose point of view relationship labels are worded from: "me" if set, otherwise the
-    /// starting person. See `docs/relationships.md`.
-    pub fn perspective(&self) -> Option<Id> {
-        [self.settings.me, self.settings.default_focus]
+    /// The home person (`format.md`): who the tree is drawn around, Home returns to, and labels
+    /// are worded from. `defaultFocus` if they exist, else the older `me`, else the first living
+    /// person by id. `None` only for a tree with nobody in it.
+    pub fn home(&self) -> Option<Id> {
+        [self.settings.default_focus, self.settings.me]
             .into_iter()
             .flatten()
             .find(|id| self.person(*id).is_some())
+            .or_else(|| self.living_people().next().map(|(id, _)| *id))
+    }
+
+    /// Whether anyone living has a profile photo. Apps show photos by default only then.
+    pub fn has_photos(&self) -> bool {
+        self.living_people().any(|(_, p)| p.photo.is_some())
     }
 
     /// How siblings are ordered: birth date, then `birth_order`, then id. People without a
@@ -708,4 +727,53 @@ pub(crate) fn sorted(mut ids: Vec<Id>) -> Vec<Id> {
     ids.sort();
     ids.dedup();
     ids
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::edit::{Clock, Editor, IdSource, Relative};
+    use crate::model::Timestamp;
+
+    fn editor() -> (Editor, super::Id) {
+        Editor::new_tree(
+            "Test",
+            IdSource::Sequential(0),
+            Clock::Stepping(Timestamp::from_millis(0)),
+        )
+    }
+
+    #[test]
+    fn home_is_the_default_focus_then_me() {
+        let (mut e, me) = editor();
+        let mum = e.add_relative(me, Relative::Parent, None).unwrap();
+        assert_eq!(e.tree().home(), Some(me));
+        let mut tree = e.tree().clone();
+        tree.settings.default_focus = None;
+        tree.settings.me = Some(mum);
+        assert_eq!(tree.home(), Some(mum));
+        tree.settings.set_home(me);
+        assert_eq!(
+            (tree.settings.default_focus, tree.settings.me),
+            (Some(me), Some(me))
+        );
+    }
+
+    #[test]
+    fn home_falls_back_to_the_first_living_person() {
+        let (mut e, me) = editor();
+        let mum = e.add_relative(me, Relative::Parent, None).unwrap();
+        e.delete_person(me).unwrap();
+        assert_eq!(e.tree().home(), Some(mum));
+        e.delete_person(mum).unwrap();
+        assert_eq!(e.tree().home(), None);
+    }
+
+    #[test]
+    fn has_photos_only_counts_living_people() {
+        let (e, me) = editor();
+        assert!(!e.tree().has_photos());
+        let mut tree = e.tree().clone();
+        tree.people.get_mut(&me).unwrap().photo = Some(me);
+        assert!(tree.has_photos());
+    }
 }

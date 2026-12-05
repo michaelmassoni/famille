@@ -9,7 +9,7 @@ pub const MAX_SIDE: u32 = 1024;
 const JPEG_QUALITY: u8 = 85;
 
 #[derive(Debug, thiserror::Error)]
-#[error("this isn't a picture Bloodline can read ({0})")]
+#[error("this isn't a picture Famille can read ({0})")]
 pub struct PhotoError(String);
 
 /// A photo ready to store: its bytes and MIME type.

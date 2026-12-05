@@ -1,4 +1,4 @@
-//! The `.bloodline` container: a zip holding `mimetype`, `tree.json` and `media/…`.
+//! The `.famille` container: a zip holding `mimetype`, `tree.json` and `media/…`.
 //! See `docs/format.md` ("Container", "Saving").
 
 use std::collections::BTreeMap;
@@ -13,16 +13,16 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::model::Tree;
 use crate::validate::{Issue, validate};
-use crate::{FORMAT_NAME, FORMAT_VERSION, MIME_TYPE};
+use crate::{FORMAT_NAME, FORMAT_VERSION, MIME_TYPE, OLD_FORMAT_NAME, OLD_MIME_TYPE};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FileError {
-    #[error("this is not a Bloodline file: {0}")]
-    NotBloodline(String),
+    #[error("this is not a Famille file: {0}")]
+    NotFamille(String),
     #[error("the file is damaged: {0}")]
     Damaged(String),
     #[error(
-        "this file was made by a newer version of Bloodline (format {0}); update the app to edit it"
+        "this file was made by a newer version of Famille (format {0}); update the app to edit it"
     )]
     TooNew(u32),
     #[error(transparent)]
@@ -81,9 +81,10 @@ pub fn tree_to_json(tree: &Tree) -> String {
 pub fn tree_from_json(json: &str) -> Result<(Tree, bool), FileError> {
     let value: Value = serde_json::from_str(json.strip_prefix('\u{feff}').unwrap_or(json))
         .map_err(|e| FileError::Damaged(format!("tree.json: {e}")))?;
-    if value.get("format").and_then(Value::as_str) != Some(FORMAT_NAME) {
-        return Err(FileError::NotBloodline(
-            "tree.json has no \"format\": \"bloodline\"".into(),
+    let format = value.get("format").and_then(Value::as_str);
+    if format != Some(FORMAT_NAME) && format != Some(OLD_FORMAT_NAME) {
+        return Err(FileError::NotFamille(
+            "tree.json has no \"format\": \"famille\"".into(),
         ));
     }
     let version = value
@@ -97,6 +98,8 @@ pub fn tree_from_json(json: &str) -> Result<(Tree, bool), FileError> {
     if !read_only {
         // Migrations from older versions go here. Version 1 is the first.
         tree.version = FORMAT_VERSION;
+        // Files from before the rename are saved under the new name.
+        tree.format = FORMAT_NAME.to_owned();
     }
     Ok((tree, read_only))
 }
@@ -119,7 +122,7 @@ fn options(method: CompressionMethod) -> SimpleFileOptions {
         .unix_permissions(0o644)
 }
 
-/// Writes a document as a `.bloodline` zip. Media files not referenced by a live media record
+/// Writes a document as a `.famille` zip. Media files not referenced by a live media record
 /// are left out.
 pub fn write<W: Write + Seek>(document: &Document, out: W) -> Result<(), FileError> {
     let mut zip = ZipWriter::new(out);
@@ -157,17 +160,17 @@ fn safe_entry_name(name: &str) -> bool {
         && !name.split('/').any(|part| part == ".." || part == ".")
 }
 
-/// Reads a `.bloodline` zip.
+/// Reads a `.famille` zip.
 pub fn read<R: Read + Seek>(input: R) -> Result<Opened, FileError> {
     let mut zip = ZipArchive::new(input)
-        .map_err(|e| FileError::NotBloodline(format!("not a zip archive ({e})")))?;
+        .map_err(|e| FileError::NotFamille(format!("not a zip archive ({e})")))?;
 
     let mut mimetype = String::new();
     zip.by_name("mimetype")
-        .map_err(|_| FileError::NotBloodline("no mimetype entry".into()))?
+        .map_err(|_| FileError::NotFamille("no mimetype entry".into()))?
         .read_to_string(&mut mimetype)?;
-    if mimetype.trim() != MIME_TYPE {
-        return Err(FileError::NotBloodline(format!("mimetype is {mimetype:?}")));
+    if mimetype.trim() != MIME_TYPE && mimetype.trim() != OLD_MIME_TYPE {
+        return Err(FileError::NotFamille(format!("mimetype is {mimetype:?}")));
     }
 
     let mut json = String::new();
@@ -338,14 +341,38 @@ mod tests {
     }
 
     #[test]
+    fn opens_files_from_before_the_rename() {
+        // A file Bloodline wrote: the old mimetype and format name.
+        let doc = sample();
+        let json =
+            tree_to_json(&doc.tree).replace("\"format\": \"famille\"", "\"format\": \"bloodline\"");
+        assert!(json.contains("\"bloodline\""));
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("mimetype", options(CompressionMethod::Stored))
+            .unwrap();
+        zip.write_all(OLD_MIME_TYPE.as_bytes()).unwrap();
+        zip.start_file("tree.json", options(CompressionMethod::Deflated))
+            .unwrap();
+        zip.write_all(json.as_bytes()).unwrap();
+        let old = zip.finish().unwrap().into_inner();
+        let opened = from_bytes(&old).unwrap();
+        assert!(!opened.read_only);
+        // Saved again, it is a Famille file.
+        assert_eq!(opened.document.tree.format, FORMAT_NAME);
+        assert_eq!(opened.document.tree, doc.tree);
+        let bytes = to_bytes(&opened.document).unwrap();
+        assert_eq!(&bytes[38..38 + MIME_TYPE.len()], MIME_TYPE.as_bytes());
+    }
+
+    #[test]
     fn rejects_other_files() {
         assert!(matches!(
             from_bytes(b"hello"),
-            Err(FileError::NotBloodline(_))
+            Err(FileError::NotFamille(_))
         ));
         assert!(matches!(
             tree_from_json("{\"format\": \"other\"}"),
-            Err(FileError::NotBloodline(_))
+            Err(FileError::NotFamille(_))
         ));
     }
 
@@ -366,9 +393,9 @@ mod tests {
 
     #[test]
     fn atomic_save_and_open() {
-        let dir = std::env::temp_dir().join(format!("bloodline-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("famille-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("Family.bloodline");
+        let path = dir.join("Family.famille");
         let doc = sample();
         save(&doc, &path).unwrap();
         save(&doc, &path).unwrap();
