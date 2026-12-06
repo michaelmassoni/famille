@@ -4,10 +4,11 @@
 //! records every record's state before and after, so undo and redo restore it exactly (including
 //! `modified` timestamps), and the apps share one set of editing rules.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
 
+use crate::compare::{self, Attach, Comparison, Selection};
 use crate::file::Document;
 use crate::model::{
     CustomField, Gender, Id, Media, Meta, ParentKind, ParentSet, Partnership, Person, Record,
@@ -784,6 +785,141 @@ impl Editor {
         Ok(())
     }
 
+    /// Applies the ticked suggestions of a comparison with `theirs` (see [`crate::compare`])
+    /// as one undoable step, following `docs/compare.md` (Applying). Returns the ids of the
+    /// people added, in the order added.
+    pub fn apply_comparison(
+        &mut self,
+        theirs: &Tree,
+        comparison: &Comparison,
+        selection: &Selection,
+    ) -> Result<Vec<Id>, EditError> {
+        self.run("Add from other tree", |t| {
+            // Their id → your id, for everyone in both trees after this step.
+            let mut map: BTreeMap<Id, Id> = comparison
+                .matches
+                .iter()
+                .filter(|m| t.tree.person(m.mine).is_some() && theirs.person(m.theirs).is_some())
+                .map(|m| (m.theirs, m.mine))
+                .collect();
+            let mut added: Vec<Id> = Vec::new();
+            for mp in &comparison.missing {
+                if !selection.people.contains(&mp.theirs) || map.contains_key(&mp.theirs) {
+                    continue;
+                }
+                let Some(p) = theirs.person(mp.theirs) else {
+                    continue;
+                };
+                let attached = match mp.attach_to {
+                    Attach::Mine(m) => t.tree.person(m).is_some(),
+                    Attach::Theirs(x) => map.contains_key(&x),
+                };
+                if !attached {
+                    continue;
+                }
+                let id = t.new_id();
+                t.put(id, compare::copy_person(p));
+                map.insert(mp.theirs, id);
+                added.push(id);
+            }
+            let new: BTreeSet<Id> = added.iter().copied().collect();
+
+            for p in theirs.partnerships.values().filter(|p| !p.meta.deleted) {
+                let [a, b] = p.people[..] else {
+                    continue;
+                };
+                let (Some(&a), Some(&b)) = (map.get(&a), map.get(&b)) else {
+                    continue;
+                };
+                if a == b
+                    || !(new.contains(&a) || new.contains(&b))
+                    || t.tree.partnership_between(a, b).is_some()
+                {
+                    continue;
+                }
+                let id = t.new_id();
+                t.put(
+                    id,
+                    Partnership {
+                        meta: Meta::default(),
+                        people: sorted(vec![a, b]),
+                        ..p.clone()
+                    },
+                );
+            }
+
+            for s in theirs.parent_sets.values().filter(|s| !s.meta.deleted) {
+                let Some(child) = s.child.and_then(|c| map.get(&c).copied()) else {
+                    continue;
+                };
+                let mut parents = sorted(
+                    s.parents
+                        .iter()
+                        .filter_map(|p| map.get(p).copied())
+                        .filter(|p| *p != child)
+                        .collect(),
+                );
+                parents.dedup();
+                if parents.is_empty()
+                    || !(new.contains(&child) || parents.iter().any(|p| new.contains(p)))
+                    || parents.iter().any(|p| descends_from(t.tree, *p, child))
+                {
+                    continue;
+                }
+                let kind = s.kind();
+                let same: Vec<(Id, ParentSet)> = t
+                    .tree
+                    .parent_sets_of(child)
+                    .into_iter()
+                    .filter(|(_, e)| e.kind() == kind)
+                    .map(|(id, e)| (id, e.clone()))
+                    .collect();
+                if same
+                    .iter()
+                    .any(|(_, e)| parents.iter().all(|p| e.parents.contains(p)))
+                {
+                    continue;
+                }
+                if let Some((id, mut e)) = same
+                    .into_iter()
+                    .find(|(_, e)| e.parents.iter().all(|p| parents.contains(p)))
+                {
+                    e.parents = parents;
+                    t.put(id, e);
+                    continue;
+                }
+                let Some(rank) = next_free_rank(t.tree, child) else {
+                    continue;
+                };
+                let id = t.new_id();
+                t.put(
+                    id,
+                    ParentSet {
+                        meta: Meta::default(),
+                        child: Some(child),
+                        parents,
+                        rank,
+                        ..s.clone()
+                    },
+                );
+            }
+
+            for f in &comparison.fields {
+                if !selection.fields.contains(&(f.mine, f.field)) {
+                    continue;
+                }
+                let (Some(from), Some(to)) = (theirs.person(f.theirs), t.tree.person(f.mine))
+                else {
+                    continue;
+                };
+                let mut to = to.clone();
+                f.field.copy(from, &mut to);
+                t.put(f.mine, to);
+            }
+            Ok(added)
+        })
+    }
+
     // ---- Photos ---------------------------------------------------------------------------
 
     /// Sets a person's profile photo from image bytes (prepared by [`crate::photo::prepare`]).
@@ -1063,6 +1199,21 @@ pub fn not_parent_choices(tree: &Tree, person: Id) -> Vec<Id> {
         out.extend(s.parents.iter().copied());
     }
     out
+}
+
+/// Whether `person` is `ancestor` or one of their descendants.
+fn descends_from(tree: &Tree, person: Id, ancestor: Id) -> bool {
+    let mut stack = vec![ancestor];
+    let mut seen = BTreeSet::new();
+    while let Some(x) = stack.pop() {
+        if x == person {
+            return true;
+        }
+        if seen.insert(x) {
+            stack.extend(tree.child_sets_of(x).iter().filter_map(|(_, s)| s.child));
+        }
+    }
+    false
 }
 
 fn next_free_rank(tree: &Tree, child: Id) -> Option<u8> {

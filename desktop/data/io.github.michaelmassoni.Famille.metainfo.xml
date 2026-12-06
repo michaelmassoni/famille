@@ -45,6 +45,16 @@
     <color type="primary" scheme_preference="dark">#2c3254</color>
   </branding>
   <releases>
+    <release version="1.2.0" date="2026-12-06" type="stable">
+      <description>
+        <p>Find relatives you are missing.</p>
+        <ul>
+          <li>Compare with Another Tree: open a relative's tree or a GEDCOM export from any family tree site, and add the people and facts yours is missing</li>
+          <li>Find on WikiTree: look up an ancestor in WikiTree's free shared tree and add their family</li>
+          <li>Everything found is shown for review first, and can be undone</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.1.1" date="2026-12-06" type="stable">
       <description>
         <p>A new app icon: a fan chart of you, your parents and your grandparents.</p>

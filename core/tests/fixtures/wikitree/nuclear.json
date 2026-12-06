@@ -1,0 +1,13 @@
+[{"status":"","resultByKey":{"Hart-101":{"Id":1101}},"people":{
+ "1101":{"Id":1101,"Name":"Hart-101","FirstName":"Joseph","MiddleName":"Henry","LastNameAtBirth":"Hart","LastNameCurrent":"Hart","Nicknames":"Joe",
+  "BirthDate":"1871-04-02","DeathDate":"1932-00-00","BirthLocation":"Leeds, Yorkshire, England","DeathLocation":"Leeds","Gender":"Male","IsLiving":0,
+  "Father":1090,"Mother":1007,"DataStatus":{"BirthDate":"certain","DeathDate":"guess"},
+  "Spouses":[{"Id":"2055","Name":"Lumb-55","FirstName":"Mary","LastNameAtBirth":"Lumb","BirthDate":"1875-00-00","id":"2055","marriage_location":"Leeds","marriage_date":"1898-06-00","marriage_end_date":"0000-00-00","do_not_display":"0"}]},
+ "1090":{"Id":1090,"Name":"Hart-90","FirstName":"William","LastNameAtBirth":"Hart","LastNameCurrent":"Hart","BirthDate":"1840-00-00","DeathDate":"1901-00-00","Gender":"Male","IsLiving":0,"Father":0,"Mother":0},
+ "1007":{"Id":1007,"Name":"Pratt-7","FirstName":"Eliza","LastNameAtBirth":"Pratt","LastNameCurrent":"Hart","BirthDate":"1845-00-00","DeathDate":"","Gender":"Female","IsLiving":0,"DataStatus":{"BirthDate":"guess"}},
+ "2055":{"Id":2055,"Name":"Lumb-55","FirstName":"Mary","LastNameAtBirth":"Lumb","LastNameCurrent":"Hart","BirthDate":"1875-00-00","Gender":"Female","IsLiving":0,"Father":0,"Mother":0},
+ "1102":{"Id":1102,"Name":"Hart-102","FirstName":"Ann","LastNameAtBirth":"Hart","LastNameCurrent":"Lee","BirthDate":"1900-00-00","Gender":"Female","IsLiving":0,"Father":1101,"Mother":2055},
+ "1103":{"Id":1103,"Name":"Hart-103","FirstName":"Rose","LastNameAtBirth":"Hart","LastNameCurrent":"Hart","BirthDate":"1903-02-00","Gender":"Female","IsLiving":0,"Father":1101,"Mother":2055},
+ "1999":{"Id":1999,"Name":"Private-1","Father":1101,"Mother":2055},
+ "1104":{"Id":1104,"Name":"Hart-104","FirstName":"Thomas","LastNameAtBirth":"Hart","LastNameCurrent":"Hart","BirthDate":"1873-00-00","Gender":"Male","IsLiving":0,"Father":1090,"Mother":1007}
+}}]

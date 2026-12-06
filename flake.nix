@@ -52,7 +52,9 @@
           cargoBuildFlags = [ "-p" "famille-desktop" "-p" "famille-cli" ];
           doCheck = false; # tests run in CI through the dev shell
           nativeBuildInputs = with pkgs; [ pkg-config wrapGAppsHook4 ];
-          buildInputs = with pkgs; [ gtk4 libadwaita ];
+          # libsoup for WikiTree lookups; glib-networking gives it TLS (wrapGAppsHook4 adds the
+          # GIO module path).
+          buildInputs = with pkgs; [ gtk4 libadwaita libsoup_3 glib-networking ];
           postInstall = ''
             id=io.github.michaelmassoni.Famille
             install -Dm644 desktop/data/$id.desktop $out/share/applications/$id.desktop
@@ -96,11 +98,12 @@
           packages = with pkgs; [
             cargo rustc clippy rustfmt rust-analyzer
             # Desktop app (milestone 4): gtk4-rs + libadwaita
-            pkg-config gtk4 libadwaita
+            pkg-config gtk4 libadwaita libsoup_3 glib-networking
           ];
           RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
           # GSettings schemas for GTK (file dialogs, settings) when running from the dev shell.
           shellHook = ''
+            export GIO_EXTRA_MODULES="${pkgs.glib-networking}/lib/gio/modules''${GIO_EXTRA_MODULES:+:$GIO_EXTRA_MODULES}"
             export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk4}/share/gsettings-schemas/${pkgs.gtk4.name}:''${XDG_DATA_DIRS:-/run/current-system/sw/share}"
           '';
         };

@@ -69,6 +69,9 @@ enum Command {
         #[arg(short, long)]
         focus: Option<String>,
     },
+    /// Compare a tree with another one (a .famille, FamilyScript, GEDCOM or GEDZIP file): who
+    /// they share, who the other has that yours doesn't, and which facts differ. Changes nothing.
+    Compare { file: PathBuf, other: PathBuf },
     /// Show what a .famille file contains, and any problems in it.
     Info {
         file: PathBuf,
@@ -87,6 +90,7 @@ fn main() -> Result<()> {
             force,
         } => import(&input, output, name, force),
         Command::Info { file, people } => info(&file, people),
+        Command::Compare { file, other } => compare(&file, &other),
         Command::Export { file, output, v551 } => {
             let doc = file::open(&file)?.document;
             let gdz = output
@@ -292,4 +296,64 @@ fn find_person(tree: &Tree, query: Option<&str>) -> Result<Id> {
             )
         }
     }
+}
+
+/// Opens a .famille file, or imports any other kind.
+fn open_any(path: &Path) -> Result<Tree> {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if ext == famille_core::EXTENSION || ext == famille_core::OLD_EXTENSION {
+        return Ok(file::open(path)?.document.tree);
+    }
+    let imported = famille_core::import::from_path(path, &mut IdSource::Random, Timestamp::now())
+        .with_context(|| format!("importing {}", path.display()))?;
+    Ok(imported.document.tree)
+}
+
+fn compare(path: &Path, other: &Path) -> Result<()> {
+    use famille_core::compare::{compare, describe_person};
+    let mine = open_any(path)?;
+    let theirs = open_any(other)?;
+    let c = compare(&mine, &theirs);
+    let name = |t: &Tree, id: Id| t.people.get(&id).map_or_else(String::new, describe_person);
+
+    println!("{} people in both trees:", c.matches.len());
+    for m in &c.matches {
+        let why: Vec<String> = m.reasons.iter().map(|r| r.describe(&mine)).collect();
+        println!(
+            "  {} = {}  [{:?}, {}: {}]",
+            name(&mine, m.mine),
+            name(&theirs, m.theirs),
+            m.how,
+            m.score,
+            why.join(", ")
+        );
+    }
+    println!("\n{} people only in {}:", c.missing.len(), other.display());
+    for m in &c.missing {
+        println!(
+            "  {}: {}",
+            name(&theirs, m.theirs),
+            m.describe(&mine, &theirs)
+        );
+    }
+    println!("\n{} facts to consider:", c.fields.len());
+    for f in &c.fields {
+        let mine_value = if f.mine_value.is_empty() {
+            "—"
+        } else {
+            &f.mine_value
+        };
+        println!(
+            "  {} {}: {} → {}{}",
+            name(&mine, f.mine),
+            f.field.label().to_lowercase(),
+            mine_value,
+            f.theirs_value.replace('\n', " "),
+            if f.conflict { "  (differs)" } else { "" }
+        );
+    }
+    Ok(())
 }

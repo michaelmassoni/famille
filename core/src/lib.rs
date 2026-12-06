@@ -5,6 +5,7 @@
 //! (Compose, via UniFFI) apps only draw what this crate computes. See `docs/`.
 
 pub mod calendar;
+pub mod compare;
 pub mod date;
 pub mod describe;
 pub mod edit;
