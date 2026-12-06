@@ -1,12 +1,30 @@
 //! How people and the links between them are put into words in the apps: the line under a
-//! person's natree.home().map(|home| Relations::new(tree, home)), people lists for search and pickers, the names of partnership and parent
-//! types, typed dates and birth order. Both apps use these, so they read the same.
+//! person's name, people lists for search and pickers, the names of partnership and parent
+//! types and of the tree options, typed dates and birth order. Both apps use these, so they read the same.
 
 use crate::date::FuzzyDate;
 use crate::index::Index;
 use crate::layout;
-use crate::model::{Event, Gender, Id, ParentKind, Partnership, PartnershipKind, Person, Tree};
+use crate::model::{
+    ColourBy, Event, Gender, Id, NameShow, ParentKind, Partnership, PartnershipKind, Person, Tree,
+};
 use crate::relationship::Relations;
+
+/// The tree's `names.show` setting in the order the apps' tree options offer it.
+pub const NAME_SHOWS: [(&str, NameShow); 4] = [
+    ("Current names", NameShow::Now),
+    ("Birth names", NameShow::Birth),
+    ("Current, then birth", NameShow::NowAndBirth),
+    ("Birth, then current", NameShow::BirthAndNow),
+];
+
+/// The tree's `colourBy` setting in the order the apps' tree options offer it.
+pub const COLOUR_BYS: [(&str, ColourBy); 4] = [
+    ("Gender", ColourBy::Gender),
+    ("Living or deceased", ColourBy::Living),
+    ("Colour label", ColourBy::Colour),
+    ("None", ColourBy::None),
+];
 
 /// Partnership types in the order the apps offer them. `None` is a plain "Partner".
 pub const PARTNERSHIP_KINDS: [(&str, Option<PartnershipKind>); 11] = [
