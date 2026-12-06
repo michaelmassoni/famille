@@ -1950,16 +1950,6 @@ impl Ui {
                 "frames" => self.canvas.record_frames(arg.parse().unwrap_or(1000)),
                 "mergecopy" => self.merge_conflict_copy(),
                 "compare" => crate::compare::compare_with(self, Path::new(arg)),
-                "wikitree" => {
-                    // Look up the focused person; with a WikiTree ID, fetch that profile's family.
-                    if let Some(id) = self.focus() {
-                        if arg.is_empty() {
-                            crate::wikitree::look_up(self, id);
-                        } else {
-                            crate::wikitree::fetch_family(self, id, arg.to_owned());
-                        }
-                    }
-                }
                 "calendar" => self.calendar_split.set_show_sidebar(true),
                 "picker" => {
                     crate::dialogs::pick_person(self, "Choose a Partner", Vec::new(), |_, _| {})
