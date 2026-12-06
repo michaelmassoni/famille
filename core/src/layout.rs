@@ -218,30 +218,54 @@ impl Fold {
     }
 }
 
-/// The folds that differ from the default, kept per device and per tree, not in the file.
+/// Whether Expand All is on, and the folds that differ from the defaults; kept per device and per
+/// tree, not in the file. The default is the close-family view (`layout.md`, "Folds").
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Folds(BTreeMap<Fold, bool>);
+pub struct Folds {
+    all: bool,
+    choices: BTreeMap<Fold, bool>,
+}
 
 impl Folds {
+    /// Expand All, with no choices made: every family's children and every ancestor open.
+    pub fn all() -> Self {
+        Folds {
+            all: true,
+            choices: BTreeMap::new(),
+        }
+    }
+
+    /// Whether Expand All is on.
+    pub fn expanded(&self) -> bool {
+        self.all
+    }
+
     /// Whether `fold` was set open (`Some(true)`) or folded, or `None` for the default.
     pub fn open(&self, fold: &Fold) -> Option<bool> {
-        self.0.get(fold).copied()
+        self.choices.get(fold).copied()
     }
 
     /// Records a toggle press: `fold` is now `open` or folded.
     pub fn set(&mut self, fold: Fold, open: bool) {
-        self.0.insert(fold, open);
+        self.choices.insert(fold, open);
     }
 
+    /// The close-family view with no choices made: what a tree starts with.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        !self.all && self.choices.is_empty()
     }
 
-    /// For storing: `+` (open) or `-` (folded), then the fold's [`key`](Fold::key).
+    /// For storing: `all` when expanded, then `+` (open) or `-` (folded) and the fold's
+    /// [`key`](Fold::key) for each choice.
     pub fn to_strings(&self) -> Vec<String> {
-        self.0
+        let choices = self
+            .choices
             .iter()
-            .map(|(f, open)| format!("{}{}", if *open { '+' } else { '-' }, f.key()))
+            .map(|(f, open)| format!("{}{}", if *open { '+' } else { '-' }, f.key()));
+        self.all
+            .then(|| "all".to_owned())
+            .into_iter()
+            .chain(choices)
             .collect()
     }
 
@@ -250,6 +274,10 @@ impl Folds {
         let mut folds = Folds::default();
         for s in items {
             let s = s.as_ref();
+            if s == "all" {
+                folds.all = true;
+                continue;
+            }
             let open = match s.chars().next() {
                 Some('+') => true,
                 Some('-') => false,
@@ -538,8 +566,13 @@ struct Family {
 struct Builder<'a> {
     tree: Index<'a>,
     folds: &'a Folds,
-    /// The home person and their ancestors, whose parents are open by default.
+    /// The home person and their ancestors.
     line: BTreeSet<Id>,
+    /// The home person and their parents, whose parents are open by default.
+    near_line: BTreeSet<Id>,
+    /// The home person, their ancestors, partners and children: close family, whose families'
+    /// children are open by default.
+    close: BTreeSet<Id>,
     placed: BTreeSet<Id>,
     /// Ghost box person ids, so lines can join them to the real box at the end.
     ghosts: Vec<Id>,
@@ -645,16 +678,26 @@ impl Builder<'_> {
         list.into_iter().map(|((_, _, _, id), c)| (id, c)).collect()
     }
     /// Whether `person`'s parents are drawn: open by default for the home person and their
-    /// ancestors, folded for everyone else (`layout.md`, "Folds").
+    /// parents (with Expand All, all their ancestors), folded for everyone else (`layout.md`,
+    /// "Folds").
     fn parents_open(&self, person: Id) -> bool {
-        self.folds
-            .open(&Fold::Parents(person))
-            .unwrap_or_else(|| self.line.contains(&person))
+        self.folds.open(&Fold::Parents(person)).unwrap_or_else(|| {
+            if self.folds.expanded() {
+                self.line.contains(&person)
+            } else {
+                self.near_line.contains(&person)
+            }
+        })
     }
 
-    /// Whether a family's children are drawn: open by default.
+    /// Whether a family's children are drawn: open by default when a parent is close family
+    /// (with Expand All, always).
     fn children_open(&self, parents: &[Id]) -> bool {
-        self.folds.open(&Fold::children(parents)).unwrap_or(true)
+        self.folds
+            .open(&Fold::children(parents))
+            .unwrap_or_else(|| {
+                self.folds.expanded() || parents.iter().any(|p| self.close.contains(p))
+            })
     }
 
     /// A person with their partners beside them and their children below, generation after
@@ -1189,6 +1232,8 @@ pub fn layout(tree: &Tree, home: Id, folds: &Folds, opts: &LayoutOptions) -> Lay
         tree: Index::new(tree),
         folds,
         line: BTreeSet::new(),
+        near_line: BTreeSet::new(),
+        close: BTreeSet::new(),
         placed: BTreeSet::new(),
         ghosts: Vec::new(),
     };
@@ -1203,6 +1248,23 @@ pub fn layout(tree: &Tree, home: Id, folds: &Folds, opts: &LayoutOptions) -> Lay
             );
         }
     }
+    let parents = builder.primary_parents(home).map(|(ps, _)| ps);
+    builder.near_line = parents.into_iter().flatten().chain([home]).collect();
+    let partners: Vec<Id> = builder
+        .partners_of(home)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    let children: Vec<Id> = builder
+        .tree
+        .child_sets_of(home)
+        .into_iter()
+        .filter_map(|(_, s)| s.child)
+        .collect();
+    builder.close = (builder.line.iter().copied())
+        .chain(partners)
+        .chain(children)
+        .collect();
     let (core, me) = builder.down(home, 0, Role::Home, None, None);
     let (block, _) = builder.siblings_and_parents(home, core, me, 0, Side::ByAge);
     finish(tree, home, opts, block)

@@ -323,6 +323,7 @@ private fun TreeScreen(
                             selected = focus,
                             anchor = state.anchor,
                             centre = state.centre,
+                            fit = state.fit,
                             photos = state.photos,
                             // Tap someone to select them; tap them again for their details.
                             onSelect = { p -> if (p == focus) model.show(p) else model.focus(p) },

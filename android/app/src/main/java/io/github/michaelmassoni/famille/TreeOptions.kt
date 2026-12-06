@@ -45,6 +45,14 @@ fun TreeOptionsSheet(model: TreeViewModel, state: TreeState, choices: Choices, o
                 SwitchRow("Show photos", options.showPhotos, true) { on ->
                     model.setOptions(options.copy(showPhotos = on))
                 }
+                SwitchRow("Expand all", state.expanded, true) { on -> model.setExpanded(on) }
+                Text(
+                    "The tree starts with close family; tap + and ↑ to show more. Turning Expand " +
+                        "all off goes back to close family.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
             Section("Names and colours") {
                 ChoiceField("Names", choices.nameShows, display.names.toInt(), { i ->

@@ -61,7 +61,7 @@ fn main() {
         let mut worst = 0.0f64;
         for &p in people.iter().step_by(people.len() / 30) {
             let s = Instant::now();
-            let _ = layout(tree, p, &Folds::default(), &opts);
+            let _ = layout(tree, p, &Folds::all(), &opts);
             worst = worst.max(s.elapsed().as_secs_f64() * 1000.0);
         }
         println!(

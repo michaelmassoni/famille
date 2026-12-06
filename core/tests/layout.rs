@@ -91,7 +91,7 @@ fn fixture_from_me() {
     let f = fixture();
     let tree = f.e.tree();
     let me = f.id("Me");
-    let l = layout(tree, me, &Folds::default(), &LABELS);
+    let l = layout(tree, me, &Folds::all(), &LABELS);
     check_properties(&l, me);
 
     let b = |n: &str| find(&l, f.id(n));
@@ -137,6 +137,62 @@ fn fixture_from_me() {
             .iter()
             .any(|t| t.fold == Fold::children(&[f.id("Don"), f.id("Mary")]))
     );
+}
+
+#[test]
+fn a_tree_starts_with_close_family() {
+    let f = fixture();
+    let tree = f.e.tree();
+    let me = f.id("Me");
+    let l = layout(tree, me, &Folds::default(), &LayoutOptions::default());
+    check_properties(&l, me);
+    let shown = |n: &str| l.box_of(f.id(n)).is_some();
+    // Parents and siblings (half-sister Hattie too), grandparents with aunt Ann and half-uncle
+    // Hal, partner Hugo with step-son Stan, children and grandchildren.
+    for n in [
+        "Don", "Mary", "Sue", "Tom", "Hattie", "Al", "Betty", "Ann", "Hal", "Hugo", "Stan", "Kim",
+        "Ari", "Fay", "Gabe",
+    ] {
+        assert!(shown(n), "{n} is close family");
+    }
+    // Great-grandparents (and great-aunt Greta), cousins, nieces, great-grandchildren, and
+    // Hugo's ex's other family start folded.
+    for n in ["Gus", "Gwen", "Greta", "Cara", "Nia", "Gia", "Val"] {
+        assert!(!shown(n), "{n} starts folded");
+    }
+    let t = |fold: Fold| toggle(&l, &fold);
+    assert_eq!(t(Fold::Parents(f.id("Al"))).text(), "↑");
+    assert_eq!(t(Fold::children(&[f.id("Ann"), f.id("Ulf")])).text(), "+1");
+    assert_eq!(t(Fold::children(&[f.id("Sue"), f.id("Sam")])).text(), "+2");
+    assert_eq!(t(Fold::children(&[f.id("Gabe")])).text(), "+1");
+
+    // Opening a grandparent's parents adds them and their other children, whose own children
+    // start folded.
+    let mut folds = Folds::default();
+    folds.set(Fold::Parents(f.id("Al")), true);
+    let l = layout(tree, me, &folds, &LayoutOptions::default());
+    check_properties(&l, me);
+    assert!(l.box_of(f.id("Gus")).is_some() && l.box_of(f.id("Greta")).is_some());
+    assert!(l.box_of(f.id("Cara")).is_none());
+
+    // Expand All draws what used to be the default; choices on top of it still count, and
+    // both survive being stored.
+    let mut all = Folds::all();
+    assert!(!all.is_empty() && Folds::default().is_empty());
+    assert!(
+        layout(tree, me, &all, &LayoutOptions::default())
+            .box_of(f.id("Cody"))
+            .is_some()
+    );
+    all.set(Fold::children(&[f.id("Ann"), f.id("Ulf")]), false);
+    assert!(
+        layout(tree, me, &all, &LayoutOptions::default())
+            .box_of(f.id("Cara"))
+            .is_none()
+    );
+    assert_eq!(all.to_strings()[0], "all");
+    assert_eq!(Folds::from_strings(all.to_strings()), all);
+    assert_eq!(Folds::from_strings(folds.to_strings()), folds);
 }
 
 #[test]
@@ -192,7 +248,7 @@ fn reveal_opens_the_way_to_someone() {
         check_properties(&l, me);
         assert!(l.box_of(f.id(who)).is_some(), "{who} revealed");
     }
-    // Partners' partners are drawn too, so Val (Xena's partner Yuri's son) needs nothing opened.
+    // Partners' partners are drawn too, so Val (Xena's partner Yuri's son) is one fold away.
     assert!(reveal(tree, me, &mut folds, f.id("Val")));
     // Gail is only my godmother, a second parent set, which the drawing doesn't follow: the
     // app offers to make her the home person instead.
@@ -215,6 +271,8 @@ fn every_home_in_the_fixture() {
     ];
     for opts in all {
         for (&id, _) in tree.living_people() {
+            let expanded = layout(tree, id, &Folds::all(), &opts);
+            check_properties(&expanded, id);
             let l = layout(tree, id, &Folds::default(), &opts);
             check_properties(&l, id);
             assert_eq!(
@@ -307,12 +365,16 @@ fn random_trees_hold_the_properties() {
                 show_labels: i % 2 == 0,
                 show_photos: false,
             };
-            let mut folds = Folds::default();
+            let mut folds = if i % 14 == 0 {
+                Folds::all()
+            } else {
+                Folds::default()
+            };
             for round in 0..3 {
                 let l = layout(tree, home, &folds, &opts);
                 check_properties(&l, home);
                 // An open married-in family can push a couple apart (`layout.md`), so only
-                // the default folds promise this.
+                // the starting folds promise this.
                 if round == 0 {
                     check_parent_couples(&l, tree);
                 }

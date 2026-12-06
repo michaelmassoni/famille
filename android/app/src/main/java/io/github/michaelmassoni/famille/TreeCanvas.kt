@@ -72,6 +72,7 @@ fun TreeCanvas(
     selected: String?,
     anchor: String?,
     centre: Centre?,
+    fit: Long,
     photos: Map<String, ImageBitmap>,
     onSelect: (String) -> Unit,
     onToggle: (FoldToggle) -> Unit,
@@ -98,16 +99,37 @@ fun TreeCanvas(
         (b.y + b.height / 2).toFloat(),
     ) * scale
 
+    // Zoom out (no further than half the starting size) so the whole tree fits, centred; when it
+    // can't, the home person (or whoever is selected) in the middle at that size.
+    suspend fun fitTree() {
+        val b = layout.boxes.firstOrNull { it.person == selected && it.role != BoxRole.GHOST }
+            ?: layout.boxes.firstOrNull { it.role == BoxRole.HOME }
+            ?: return
+        val start = 0.75f * density.density
+        val margin = 24f
+        val want = minOf(
+            viewSize.width / (layout.width.toFloat() + 2 * margin),
+            viewSize.height / (layout.height.toFloat() + 2 * margin),
+        )
+        scale = want.coerceIn(start / 2, start)
+        if (want >= start / 2) {
+            offset.snapTo(
+                Offset(
+                    (viewSize.width - layout.width.toFloat() * scale) / 2,
+                    (viewSize.height - layout.height.toFloat() * scale) / 2,
+                ),
+            )
+        } else {
+            offset.snapTo(target(b))
+        }
+    }
+
     LaunchedEffect(layout, viewSize) {
         if (viewSize == IntSize.Zero) return@LaunchedEffect
         val old = previous
         previous = layout
         if (old == null) {
-            // First drawing: the home person (or whoever is selected) in the middle.
-            val b = layout.boxes.firstOrNull { it.person == selected && it.role != BoxRole.GHOST }
-                ?: layout.boxes.firstOrNull { it.role == BoxRole.HOME }
-                ?: return@LaunchedEffect
-            offset.snapTo(target(b))
+            fitTree()
             return@LaunchedEffect
         }
         val before = old.boxes.firstOrNull { it.person == anchor && it.role != BoxRole.GHOST }
@@ -115,6 +137,11 @@ fun TreeCanvas(
         if (before != null && now != null && old !== layout) {
             offset.snapTo(offset.value + Offset((before.x - now.x).toFloat(), (before.y - now.y).toFloat()) * scale)
         }
+    }
+    // After the effect above, so its keeping the anchor still doesn't undo the fit.
+    LaunchedEffect(fit) {
+        if (viewSize == IntSize.Zero || fit == 0L) return@LaunchedEffect
+        fitTree()
     }
     LaunchedEffect(centre, viewSize) {
         if (viewSize == IntSize.Zero || centre == null) return@LaunchedEffect

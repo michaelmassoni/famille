@@ -128,7 +128,7 @@ fn main() -> Result<()> {
                 show_labels: labels,
                 show_photos: photos,
             };
-            let l = layout::layout(tree, focus, &layout::Folds::default(), &opts);
+            let l = layout::layout(tree, focus, &layout::Folds::all(), &opts);
             fs::write(&output, svg::render(&l, Some(&opened.document)))?;
             println!(
                 "Drew {} boxes around {} into {}",
