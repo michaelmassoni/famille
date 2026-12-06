@@ -45,6 +45,15 @@
     <color type="primary" scheme_preference="dark">#2c3254</color>
   </branding>
   <releases>
+    <release version="1.3.1" date="2026-12-06" type="stable">
+      <description>
+        <p>Fixes to the fold toggles.</p>
+        <ul>
+          <li>A couple drawn apart no longer has their children's line start on another couple's toggle</li>
+          <li>A folded family's +N toggle is joined to its parents by a line</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-06" type="stable">
       <description>
         <p>A smaller tree to start with.</p>
