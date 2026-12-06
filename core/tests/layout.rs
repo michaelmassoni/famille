@@ -9,7 +9,7 @@ use common::fixture;
 use famille_core::edit::{Clock, Editor, IdSource, Relative};
 use famille_core::layout::{
     BOX_WIDTH, DOVE_SIZE, Fill, Fold, Folds, Layout, LayoutOptions, LineKind, PARTNER_GAP,
-    PersonBox, Role, SIBLING_GAP, Toggle, box_names, dove_svg, fill, layout, reveal,
+    PersonBox, Role, SIBLING_GAP, TOGGLE_SIZE, Toggle, box_names, dove_svg, fill, layout, reveal,
 };
 use famille_core::model::{
     ColourBy, Gender, Id, NameSettings, NameShow, ParentKind, Person, Timestamp,
@@ -45,6 +45,32 @@ fn check_properties(l: &Layout, home: Id) {
                     a.x,
                     b.person,
                     b.x
+                );
+            }
+        }
+    }
+    // Every children toggle sits on a child line, in a spot of its own: open or folded, it is
+    // joined to its parents, and never drawn over another family's line or toggle.
+    let r = TOGGLE_SIZE / 2.0;
+    for t in l.toggles.iter() {
+        if !matches!(t.fold, Fold::Children(_)) {
+            continue;
+        }
+        let joined = l.lines.iter().any(|line| {
+            matches!(line.kind, LineKind::Child | LineKind::ChildOther)
+                && line.points.windows(2).any(|w| {
+                    (w[0].0 - t.x).abs() < 0.001
+                        && (w[1].0 - t.x).abs() < 0.001
+                        && w[0].1.min(w[1].1) < t.y - r + 0.001
+                        && w[0].1.max(w[1].1) > t.y - r - 0.001
+                })
+        });
+        assert!(joined, "children toggle not on a line: {t:?}");
+        for u in l.toggles.iter() {
+            if u.fold != t.fold {
+                assert!(
+                    (u.x - t.x).abs() >= TOGGLE_SIZE || (u.y - t.y).abs() >= TOGGLE_SIZE,
+                    "toggles on top of each other: {t:?} and {u:?}"
                 );
             }
         }
