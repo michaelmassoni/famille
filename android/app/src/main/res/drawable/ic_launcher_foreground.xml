@@ -1,25 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The desktop icon's glyph (desktop/data/icons): a couple joined above their three children. -->
+<!-- The desktop icon's glyph (desktop/data/icons): a fan chart of you, your parents and your grandparents. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="0.62"
-        android:scaleY="0.62"
-        android:translateX="14.32"
-        android:translateY="15.25">
-        <path
-            android:pathData="M52,39 H76 M64,39 V62 M32,62 H96 M32,62 V74 M64,62 V74 M96,62 V74"
-            android:strokeWidth="5"
-            android:strokeColor="#fff3f3"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round" />
-        <path android:fillColor="#dfeaf8" android:pathData="M29,27 h16 a7,7 0 0 1 7,7 v10 a7,7 0 0 1 -7,7 h-16 a7,7 0 0 1 -7,-7 v-10 a7,7 0 0 1 7,-7 z" />
-        <path android:fillColor="#fbe3ec" android:pathData="M83,27 h16 a7,7 0 0 1 7,7 v10 a7,7 0 0 1 -7,7 h-16 a7,7 0 0 1 -7,-7 v-10 a7,7 0 0 1 7,-7 z" />
-        <path android:fillColor="#fbe3ec" android:pathData="M24,74 h16 a7,7 0 0 1 7,7 v10 a7,7 0 0 1 -7,7 h-16 a7,7 0 0 1 -7,-7 v-10 a7,7 0 0 1 7,-7 z" />
-        <path android:fillColor="#ffffff" android:strokeColor="#7a1220" android:strokeWidth="3" android:pathData="M56,74 h16 a7,7 0 0 1 7,7 v10 a7,7 0 0 1 -7,7 h-16 a7,7 0 0 1 -7,-7 v-10 a7,7 0 0 1 7,-7 z" />
-        <path android:fillColor="#dfeaf8" android:pathData="M88,74 h16 a7,7 0 0 1 7,7 v10 a7,7 0 0 1 -7,7 h-16 a7,7 0 0 1 -7,-7 v-10 a7,7 0 0 1 7,-7 z" />
-    </group>
+    <path
+        android:fillColor="#8b5cf0"
+        android:pathData="M45.20,68.50 A8.80,8.80 0 0 1 62.80,68.50 Z" />
+    <path
+        android:fillColor="#2f95ee"
+        android:pathData="M35.20,68.50 A18.80,18.80 0 0 1 52.80,49.74 L52.80,57.36 A11.20,11.20 0 0 0 42.80,68.50 Z" />
+    <path
+        android:fillColor="#ff5f8a"
+        android:pathData="M55.20,49.74 A18.80,18.80 0 0 1 72.80,68.50 L65.20,68.50 A11.20,11.20 0 0 0 55.20,57.36 Z" />
+    <path
+        android:fillColor="#5ec2f7"
+        android:pathData="M26.20,68.50 A27.80,27.80 0 0 1 33.51,49.71 L38.19,54.38 A21.20,21.20 0 0 0 32.80,68.50 Z" />
+    <path
+        android:fillColor="#2ec99b"
+        android:pathData="M35.21,48.01 A27.80,27.80 0 0 1 52.80,40.73 L52.80,47.33 A21.20,21.20 0 0 0 39.88,52.69 Z" />
+    <path
+        android:fillColor="#ff95ae"
+        android:pathData="M55.20,40.73 A27.80,27.80 0 0 1 72.79,48.01 L68.12,52.69 A21.20,21.20 0 0 0 55.20,47.33 Z" />
+    <path
+        android:fillColor="#ffae2e"
+        android:pathData="M74.49,49.71 A27.80,27.80 0 0 1 81.80,68.50 L75.20,68.50 A21.20,21.20 0 0 0 69.81,54.38 Z" />
 </vector>
