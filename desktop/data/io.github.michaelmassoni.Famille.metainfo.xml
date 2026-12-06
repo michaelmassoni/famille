@@ -41,10 +41,15 @@
     <control>touch</control>
   </supports>
   <branding>
-    <color type="primary" scheme_preference="light">#f6c3c7</color>
-    <color type="primary" scheme_preference="dark">#7a1220</color>
+    <color type="primary" scheme_preference="light">#fbe8d2</color>
+    <color type="primary" scheme_preference="dark">#2c3254</color>
   </branding>
   <releases>
+    <release version="1.1.1" date="2026-12-06" type="stable">
+      <description>
+        <p>A new app icon: a fan chart of you, your parents and your grandparents.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-06" type="stable">
       <description>
         <p>Bloodline is now called Famille. Trees are saved as .famille files; .bloodline files still open.</p>

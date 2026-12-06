@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="desktop/data/icons/hicolor/scalable/apps/io.github.michaelmassoni.Famille.svg" width="96" alt=""/>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/icon/famille-dark.svg"/>
+  <img src="desktop/data/icons/hicolor/scalable/apps/io.github.michaelmassoni.Famille.svg" width="96" alt=""/>
+</picture>
 
 Famille
 ===

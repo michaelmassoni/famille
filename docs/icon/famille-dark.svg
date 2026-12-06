@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Famille app icon, dark variant: a fan chart of you, your parents and your grandparents. -->
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c3254"/>
+      <stop offset="1" stop-color="#1f243f"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="16" width="112" height="104" rx="18" fill="#10132a"/>
+  <rect x="8" y="12" width="112" height="102" rx="18" fill="url(#card)"/>
+  <path d="M49.00,89.00 A15.00,15.00 0 0 1 79.00,89.00 Z" fill="#a07bff"/>
+  <path d="M31.00,89.00 A33.00,33.00 0 0 1 62.00,56.06 L62.00,70.11 A19.00,19.00 0 0 0 45.00,89.00 Z" fill="#4aa8ff"/>
+  <path d="M66.00,56.06 A33.00,33.00 0 0 1 97.00,89.00 L83.00,89.00 A19.00,19.00 0 0 0 66.00,70.11 Z" fill="#ff6f96"/>
+  <path d="M14.00,89.00 A50.00,50.00 0 0 1 27.26,55.09 L36.46,64.29 A37.00,37.00 0 0 0 27.00,89.00 Z" fill="#74cdff"/>
+  <path d="M30.09,52.26 A50.00,50.00 0 0 1 62.00,39.04 L62.00,52.05 A37.00,37.00 0 0 0 39.29,61.46 Z" fill="#3ddba9"/>
+  <path d="M66.00,39.04 A50.00,50.00 0 0 1 97.91,52.26 L88.71,61.46 A37.00,37.00 0 0 0 66.00,52.05 Z" fill="#ffa3ba"/>
+  <path d="M100.74,55.09 A50.00,50.00 0 0 1 114.00,89.00 L101.00,89.00 A37.00,37.00 0 0 0 91.54,64.29 Z" fill="#ffbd4a"/>
+</svg>

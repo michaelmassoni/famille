@@ -1,23 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- Famille app icon: a couple joined above their three children, on a deep-red card. -->
+  <!-- Famille app icon: a fan chart of you, your parents and your grandparents. -->
   <defs>
     <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#e01b24"/>
-      <stop offset="1" stop-color="#c01c28"/>
+      <stop offset="0" stop-color="#fff8ee"/>
+      <stop offset="1" stop-color="#fbe8d2"/>
     </linearGradient>
   </defs>
-  <rect x="8" y="16" width="112" height="104" rx="18" fill="#7a1220"/>
+  <rect x="8" y="16" width="112" height="104" rx="18" fill="#d6ad80"/>
   <rect x="8" y="12" width="112" height="102" rx="18" fill="url(#card)"/>
-  <g fill="none" stroke="#fff3f3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M52 39 H76"/>
-    <path d="M64 39 V62"/>
-    <path d="M32 62 H96"/>
-    <path d="M32 62 V74 M64 62 V74 M96 62 V74"/>
-  </g>
-  <rect x="22" y="27" width="30" height="24" rx="7" fill="#dfeaf8"/>
-  <rect x="76" y="27" width="30" height="24" rx="7" fill="#fbe3ec"/>
-  <rect x="17" y="74" width="30" height="24" rx="7" fill="#fbe3ec"/>
-  <rect x="49" y="74" width="30" height="24" rx="7" fill="#ffffff"/>
-  <rect x="81" y="74" width="30" height="24" rx="7" fill="#dfeaf8"/>
-  <rect x="49" y="74" width="30" height="24" rx="7" fill="none" stroke="#7a1220" stroke-width="3"/>
+  <path d="M49.00,89.00 A15.00,15.00 0 0 1 79.00,89.00 Z" fill="#8b5cf0"/>
+  <path d="M31.00,89.00 A33.00,33.00 0 0 1 62.00,56.06 L62.00,70.11 A19.00,19.00 0 0 0 45.00,89.00 Z" fill="#2f95ee"/>
+  <path d="M66.00,56.06 A33.00,33.00 0 0 1 97.00,89.00 L83.00,89.00 A19.00,19.00 0 0 0 66.00,70.11 Z" fill="#ff5f8a"/>
+  <path d="M14.00,89.00 A50.00,50.00 0 0 1 27.26,55.09 L36.46,64.29 A37.00,37.00 0 0 0 27.00,89.00 Z" fill="#5ec2f7"/>
+  <path d="M30.09,52.26 A50.00,50.00 0 0 1 62.00,39.04 L62.00,52.05 A37.00,37.00 0 0 0 39.29,61.46 Z" fill="#2ec99b"/>
+  <path d="M66.00,39.04 A50.00,50.00 0 0 1 97.91,52.26 L88.71,61.46 A37.00,37.00 0 0 0 66.00,52.05 Z" fill="#ff95ae"/>
+  <path d="M100.74,55.09 A50.00,50.00 0 0 1 114.00,89.00 L101.00,89.00 A37.00,37.00 0 0 0 91.54,64.29 Z" fill="#ffae2e"/>
 </svg>
