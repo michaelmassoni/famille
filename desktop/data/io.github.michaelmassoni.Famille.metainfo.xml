@@ -45,6 +45,17 @@
     <color type="primary" scheme_preference="dark">#2c3254</color>
   </branding>
   <releases>
+    <release version="1.3.0" date="2026-12-06" type="stable">
+      <description>
+        <p>A smaller tree to start with.</p>
+        <ul>
+          <li>A tree opens on close family: parents, siblings, grandparents, aunts and uncles, partners, children and grandchildren. Tap + or ↑ to show more</li>
+          <li>Expand All and Reset View in the menu</li>
+          <li>The tree is zoomed to fit when it opens</li>
+          <li>Find on WikiTree now opens WikiTree's search in your browser</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-06" type="stable">
       <description>
         <p>Find relatives you are missing.</p>

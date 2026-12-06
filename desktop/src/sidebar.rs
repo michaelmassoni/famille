@@ -15,8 +15,9 @@ use famille_core::describe::{
     partnership_status,
 };
 use famille_core::edit::{self, Relative};
+use famille_core::import::wikitree;
 use famille_core::model::{ColourBy, Event, Gender, Id, NAMED_COLOURS, Partnership, Person, Tree};
-use gtk::glib;
+use gtk::{gio, glib};
 
 use crate::window::Ui;
 
@@ -328,13 +329,20 @@ impl Sidebar {
         });
         let wikitree = gtk::Button::builder()
             .icon_name("system-search-symbolic")
-            .tooltip_text("Find on WikiTree…: look them up in WikiTree's free shared tree")
+            .tooltip_text("Find on WikiTree: search WikiTree's free shared tree in your browser")
             .build();
         wikitree.add_css_class("flat");
         let (w, p) = (Rc::downgrade(ui), person.clone());
         wikitree.connect_clicked(move |_| {
             if let (Some(ui), Some(id)) = (w.upgrade(), p.get()) {
-                crate::wikitree::look_up(&ui, id);
+                let page = ui.with_tree(|t| t.person(id).and_then(wikitree::page_for));
+                if let Some(Some(page)) = page {
+                    gtk::UriLauncher::new(&page).launch(
+                        Some(&ui.window),
+                        gio::Cancellable::NONE,
+                        |_| {},
+                    );
+                }
             }
         });
         actions.append(&edit_button);
@@ -802,9 +810,7 @@ impl Sidebar {
         let is_home = tree.home() == Some(id);
         let this_year = glib::DateTime::now_local().map_or(2026, |d| d.year());
         self.wikitree
-            .set_visible(famille_core::import::wikitree::can_look_up(
-                person, this_year,
-            ));
+            .set_visible(wikitree::can_look_up(person, this_year));
         self.home.set_sensitive(!is_home);
         self.home.set_tooltip_text(Some(if is_home {
             "The home person: the tree is drawn around them"

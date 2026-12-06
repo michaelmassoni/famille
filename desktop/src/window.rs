@@ -165,6 +165,10 @@ impl Ui {
         export_menu.append_section(Some("Whole Tree"), &data);
         save_section.append_submenu(Some("Export"), &export_menu);
         menu.append_section(None, &save_section);
+        let folds_section = gio::Menu::new();
+        folds_section.append(Some("Expand All"), Some("win.expand-all"));
+        folds_section.append(Some("Reset View"), Some("win.reset-view"));
+        menu.append_section(None, &folds_section);
         let view_section = gio::Menu::new();
         view_section.append(Some("About Famille"), Some("app.about"));
         menu.append_section(None, &view_section);
@@ -442,6 +446,8 @@ impl Ui {
         action("print", Box::new(|ui| ui.print()));
         action("show-backups", Box::new(|ui| ui.show_backups()));
         action("compare", Box::new(crate::compare::choose));
+        action("expand-all", Box::new(|ui| ui.set_expanded(true)));
+        action("reset-view", Box::new(|ui| ui.set_expanded(false)));
         action("manage-fields", Box::new(crate::dialogs::manage_fields));
         for (name, kind) in [
             ("export-pdf", Export::Pdf),
@@ -900,6 +906,21 @@ impl Ui {
         self.refresh(Some(t.person), false);
     }
 
+    /// Expand All, or Reset View back to close family: either way the choices made by hand go.
+    fn set_expanded(self: &Rc<Self>, all: bool) {
+        self.state.borrow_mut().folds = if all {
+            layout::Folds::all()
+        } else {
+            layout::Folds::default()
+        };
+        self.save_folds();
+        let focus = self.focus();
+        self.refresh(focus, false);
+        if let Some(f) = focus {
+            self.canvas.fit_around(f);
+        }
+    }
+
     /// Where this device keeps a tree's folds.
     fn folds_file(tree: &Tree) -> PathBuf {
         glib::user_config_dir()
@@ -987,6 +1008,8 @@ impl Ui {
             ("export-svg", has_doc),
             ("manage-fields", has_doc),
             ("compare", has_doc),
+            ("expand-all", has_doc),
+            ("reset-view", has_doc),
             ("export-pdf", has_doc),
             ("export-png", has_doc),
             ("export-gedcom", has_doc),
@@ -1189,7 +1212,7 @@ impl Ui {
             if let Some(ui) = ui.upgrade()
                 && let Some(f) = ui.focus()
             {
-                ui.canvas.centre_on(f);
+                ui.canvas.fit_around(f);
             }
         });
     }
@@ -1950,16 +1973,8 @@ impl Ui {
                 "frames" => self.canvas.record_frames(arg.parse().unwrap_or(1000)),
                 "mergecopy" => self.merge_conflict_copy(),
                 "compare" => crate::compare::compare_with(self, Path::new(arg)),
-                "wikitree" => {
-                    // Look up the focused person; with a WikiTree ID, fetch that profile's family.
-                    if let Some(id) = self.focus() {
-                        if arg.is_empty() {
-                            crate::wikitree::look_up(self, id);
-                        } else {
-                            crate::wikitree::fetch_family(self, id, arg.to_owned());
-                        }
-                    }
-                }
+                "expand" => self.set_expanded(true),
+                "reset" => self.set_expanded(false),
                 "calendar" => self.calendar_split.set_show_sidebar(true),
                 "picker" => {
                     crate::dialogs::pick_person(self, "Choose a Partner", Vec::new(), |_, _| {})

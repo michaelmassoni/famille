@@ -23,6 +23,10 @@ use gtk::{gdk, glib, graphene, gsk, pango};
 const ANIMATION_US: f64 = 260_000.0;
 const MIN_SCALE: f64 = 0.15;
 const MAX_SCALE: f64 = 3.0;
+/// Fitting the tree on open zooms out no further than this.
+const FIT_MIN_SCALE: f64 = 0.5;
+/// Room left around the tree when it is fitted, in layout units.
+const FIT_MARGIN: f64 = 24.0;
 
 struct Animation {
     /// Where each person's box started, in the new layout's coordinates.
@@ -457,6 +461,33 @@ impl Canvas {
     pub fn reset_zoom(&self) {
         let scale = self.state().scale;
         self.zoom(1.0 / scale);
+    }
+
+    /// Zooms out (never in past 100%, never below half size) so the whole tree fits, and
+    /// centres it; when it can't fit, centres on `person` at that smallest size instead.
+    pub fn fit_around(&self, person: Id) {
+        let mut s = self.state();
+        let (w, h) = (
+            s.layout.width + 2.0 * FIT_MARGIN,
+            s.layout.height + 2.0 * FIT_MARGIN,
+        );
+        if s.size.0 <= 0.0 || s.size.1 <= 0.0 || w <= 0.0 || h <= 0.0 {
+            drop(s);
+            return self.centre_on(person);
+        }
+        let want = (s.size.0 / w).min(s.size.1 / h);
+        s.scale = want.clamp(FIT_MIN_SCALE, 1.0);
+        if want >= FIT_MIN_SCALE {
+            s.offset = (
+                (s.size.0 - s.layout.width * s.scale) / 2.0,
+                (s.size.1 - s.layout.height * s.scale) / 2.0,
+            );
+            drop(s);
+            self.area.queue_draw();
+        } else {
+            drop(s);
+            self.centre_on(person);
+        }
     }
 }
 

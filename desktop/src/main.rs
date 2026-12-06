@@ -6,7 +6,6 @@ mod compare;
 mod dialogs;
 mod render;
 mod sidebar;
-mod wikitree;
 mod window;
 
 use std::cell::RefCell;

@@ -114,11 +114,28 @@ There are two kinds of fold, each with a round toggle (`TOGGLE_SIZE` across) dra
   Only people whose parents can be drawn there have one: H, H's ancestors, partners, and the
   ancestors of partners whose parents are open.
 
-By default every family's children are open, H's and H's ancestors' parents are open, and
-everyone else's parents are folded. `Folds` holds the choices that differ from the default, per
+A tree starts with **close family** shown, worked out from H, so it stays small however big the
+tree is:
+
+- **Parents** are open for H and H's parents, so the grandparents are drawn (with their other
+  children: aunts and uncles) and carry a folded "↑". Everyone else's parents are folded.
+- **Children** are open for families with a parent who is H, an ancestor of H, a partner of H or
+  a child of H: H's children and grandchildren, siblings and half-siblings, step-children, and
+  the ancestors' other children. Every other family starts folded ("+N"): nieces and nephews,
+  cousins, great-grandchildren, and so on.
+
+So opening a grandparent's "↑" adds just their parents and siblings, and those siblings' children
+start folded in turn.
+
+**Expand All** switches the defaults instead: every family's children open, and H's and all H's
+ancestors' parents open (married-in people's parents stay folded, so the drawing stays a tree).
+**Reset View** goes back to close family. Both forget the choices made by hand.
+
+`Folds` holds whether Expand All is on, plus the choices that differ from the defaults, per
 device and per tree, not in the file (like zoom). Apps store them as the strings
-`Folds::to_strings` gives (`+p:<uuid>`, `-c:<uuid>,<uuid>`) and pass them back with every
-layout. `Folds::set` records a toggle press, and `reveal(tree, home, folds, opts, person)`
+`Folds::to_strings` gives (`all` for Expand All, then `+p:<uuid>`, `-c:<uuid>,<uuid>`) and pass
+them back with every layout. Choices are stored as open or folded, not as "the other way round",
+so they keep their meaning when the defaults change. `Folds::set` records a toggle press, and `reveal(tree, home, folds, opts, person)`
 opens the folds between the drawing and someone folded away (for search and the people picker).
 It returns false when they can't be reached that way; the app then offers to make them the home
 person.

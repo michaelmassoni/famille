@@ -62,6 +62,10 @@ data class TreeState(
     val anchor: String? = null,
     /** A request to bring someone into the middle of the screen. */
     val centre: Centre? = null,
+    /** A request to fit the tree on screen (on open, Expand all, reset); counts up. */
+    val fit: Long = 0,
+    /** Whether Expand all is on (`layout.md`, "Folds"). */
+    val expanded: Boolean = false,
     /** The selected person, for the sheet under the tree. */
     val focused: PersonDetails? = null,
     val photos: Map<String, ImageBitmap> = emptyMap(),
@@ -209,6 +213,8 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             focus = s.homePerson(),
             home = s.homePerson(),
             file = uri,
+            expanded = folds.firstOrNull() == "all",
+            fit = _state.value.fit + 1,
         )
         note(uri, s.treeName())
         withContext(core) { refresh() }
@@ -478,8 +484,20 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun offerHomeShown() = _state.update { it.copy(offerHome = null) }
 
+    /** Expand all, or back to close family when [on] is false; the choices made by hand go. */
+    fun setExpanded(on: Boolean) {
+        viewModelScope.launch {
+            withContext(core) {
+                setFolds(if (on) listOf("all") else emptyList())
+                refresh(anchor = _state.value.focus)
+            }
+            _state.update { it.copy(fit = it.fit + 1) }
+        }
+    }
+
     private fun setFolds(new: List<String>) {
         folds = new
+        _state.update { it.copy(expanded = new.firstOrNull() == "all") }
         file?.let { uri -> prefs.edit { putString(FOLDS + uri, new.joinToString("\n")) } }
     }
 

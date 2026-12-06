@@ -21,7 +21,7 @@ fn main() {
         let mut worst = (0.0, 0);
         for &p in &people {
             let s = Instant::now();
-            let l = layout(&tree, p, &Folds::default(), &opts);
+            let l = layout(&tree, p, &Folds::all(), &opts);
             let ms = s.elapsed().as_secs_f64() * 1000.0;
             if ms > worst.0 {
                 worst = (ms, l.boxes.len());
