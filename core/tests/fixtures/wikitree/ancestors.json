@@ -1,0 +1,7 @@
+[{"status":"","resultByKey":{"Hart-101":{"Id":1101}},"people":{
+ "1101":{"Id":1101,"Name":"Hart-101","FirstName":"Joseph","LastNameAtBirth":"Hart","LastNameCurrent":"Hart","Gender":"Male","Father":1090,"Mother":1007},
+ "1090":{"Id":1090,"Name":"Hart-90","FirstName":"William","LastNameAtBirth":"Hart","LastNameCurrent":"Hart","BirthDate":"1840-00-00","BirthLocation":"Bradford","Gender":"Male","IsLiving":0,"Father":1080,"Mother":1005},
+ "1007":{"Id":1007,"Name":"Pratt-7","FirstName":"Eliza","LastNameAtBirth":"Pratt","LastNameCurrent":"Hart","Gender":"Female","IsLiving":0,"Father":0,"Mother":0},
+ "1080":{"Id":1080,"Name":"Hart-80","FirstName":"John","LastNameAtBirth":"Hart","LastNameCurrent":"Hart","BirthDate":"1810-00-00","DeathDate":"1870-00-00","Gender":"Male","IsLiving":0,"Father":0,"Mother":0},
+ "1005":{"Id":1005,"Name":"Webb-5","FirstName":"Sarah","LastNameAtBirth":"Webb","LastNameCurrent":"Hart","BirthDate":"1815-00-00","DataStatus":{"BirthDate":"before"},"Gender":"Female","IsLiving":0,"Father":0,"Mother":0}
+}}]

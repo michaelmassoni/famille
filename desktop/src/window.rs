@@ -142,6 +142,7 @@ impl Ui {
         file_section.append(Some("New Tree"), Some("win.new"));
         file_section.append(Some("Open…"), Some("win.open"));
         file_section.append(Some("Import…"), Some("win.import"));
+        file_section.append(Some("Compare with Another Tree…"), Some("win.compare"));
         file_section.append(Some("Show Backups"), Some("win.show-backups"));
         file_section.append(Some("Custom Fields…"), Some("win.manage-fields"));
         menu.append_section(None, &file_section);
@@ -440,6 +441,7 @@ impl Ui {
         action("save-as", Box::new(|ui| ui.save_as(None::<fn(&Rc<Ui>)>)));
         action("print", Box::new(|ui| ui.print()));
         action("show-backups", Box::new(|ui| ui.show_backups()));
+        action("compare", Box::new(crate::compare::choose));
         action("manage-fields", Box::new(crate::dialogs::manage_fields));
         for (name, kind) in [
             ("export-pdf", Export::Pdf),
@@ -717,7 +719,10 @@ impl Ui {
     }
 
     pub fn toast(&self, text: &str) {
-        self.toasts.add_toast(adw::Toast::new(text));
+        // Plain text: messages quote names and WikiTree's answers, which may hold `&` or `<`.
+        let toast = adw::Toast::new(text);
+        toast.set_use_markup(false);
+        self.toasts.add_toast(toast);
     }
 
     /// Runs an edit. On success the view refreshes; on failure the reason is shown.
@@ -981,6 +986,7 @@ impl Ui {
             ("save-as", has_doc),
             ("export-svg", has_doc),
             ("manage-fields", has_doc),
+            ("compare", has_doc),
             ("export-pdf", has_doc),
             ("export-png", has_doc),
             ("export-gedcom", has_doc),
@@ -1943,6 +1949,17 @@ impl Ui {
                 "pan" => self.canvas.demo_pan(arg.parse().unwrap_or(1000)),
                 "frames" => self.canvas.record_frames(arg.parse().unwrap_or(1000)),
                 "mergecopy" => self.merge_conflict_copy(),
+                "compare" => crate::compare::compare_with(self, Path::new(arg)),
+                "wikitree" => {
+                    // Look up the focused person; with a WikiTree ID, fetch that profile's family.
+                    if let Some(id) = self.focus() {
+                        if arg.is_empty() {
+                            crate::wikitree::look_up(self, id);
+                        } else {
+                            crate::wikitree::fetch_family(self, id, arg.to_owned());
+                        }
+                    }
+                }
                 "calendar" => self.calendar_split.set_show_sidebar(true),
                 "picker" => {
                     crate::dialogs::pick_person(self, "Choose a Partner", Vec::new(), |_, _| {})

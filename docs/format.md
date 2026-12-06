@@ -169,7 +169,9 @@ Places are free text for now. Structured places (with coordinates) are a possibl
 - `flag` is an ISO 3166-1 alpha-2 country code.
 - `pet` is present only for pets. Its value is the kind of animal (free text, "Pet" when unknown). Pets have an owner through a `ParentSet` of kind `owner`.
 - `externalIds` maps a source system to its id in that system, to make re-importing from it
-  idempotent. Known keys: `familyecho`, `gedcom`, `gedcomUid`.
+  idempotent. Known keys: `familyecho`, `gedcom`, `gedcomUid`, `wikitree` (a WikiTree ID such as
+  `Hart-1234`). "Compare with another tree" (`docs/compare.md`) uses all of them except `gedcom`
+  to recognise the same person in two trees.
 
 ### `Partnership`
 
