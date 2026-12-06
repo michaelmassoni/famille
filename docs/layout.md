@@ -106,8 +106,9 @@ the drawing doesn't change. Folding branches away keeps big trees manageable.
 There are two kinds of fold, each with a round toggle (`TOGGLE_SIZE` across) drawn on the tree:
 
 - **Children** of a family (its one or two parents): the toggle sits just under where the child
-  line leaves the parents. Open it shows "−"; folded it shows "+N" for the N children hidden,
-  who are hidden with everyone below them. Every family drawn downwards has one. The families on
+  line leaves the parents, on that line. Open it shows "−"; folded it shows "+N" for the N
+  children hidden, and the start of the child line still joins it to the parents. The hidden
+  children go with everyone below them. Every family drawn downwards has one. The families on
   H's line don't: their children include H's ancestor, whose parents fold instead.
 - **Parents** of a person: the toggle sits on the line into the top of their box. Open it shows
   "−"; folded it shows "↑". Folding hides their parents, their siblings and everything above.
@@ -168,7 +169,12 @@ The tree is laid out in two halves that share H's row.
    wherever their contours collide with the down half's on H's row.
 4. **Normalise:** translate so `bounds` starts at (0, 0), and route connectors as orthogonal
    polylines: partner bars at mid-box height, child lines dropping from the bar's midpoint to a
-   sibling rail, then down to each child. A child whose centre is within 12 of the drop is
+   sibling rail, then down to each child. A couple pushed apart (others between them on their
+   row) has no bar to drop from, and their middle may be another couple's drop, so their child
+   line leaves from the bottom of the parent nearer the children (the right-hand one when the
+   children are folded, or the other one when another family already drops there), straight
+   under where the over-the-top partner line comes into that box.
+   A child whose centre is within 12 of the drop is
    joined straight down from the drop (still inside their box), so a few units of offset never
    shows as a kink or as two lines side by side. Rails are placed widest first, each at whichever
    of three heights (halfway between the rows, or 8 above or below it; 16 above and below is

@@ -1401,22 +1401,71 @@ fn finish(tree: &Tree, home: Id, opts: &LayoutOptions, block: Block) -> Layout {
     // Child lines, family by family, drawn once every rail can be placed.
     let mut pending: Vec<Sibship> = Vec::new();
     let mid_y = |b: &PersonBox| b.y + b.height / 2.0;
-    // Where a family's child line leaves the parents: between a couple side by side, else
-    // under the middle of them.
-    let drop_of = |parents: &[usize]| match parents {
-        [p] => Some((boxes[*p].x + BOX_WIDTH / 2.0, boxes[*p].y + height)),
+    // Where a family's child line can leave the parents, best first: between a couple side by
+    // side. A couple pushed apart has other boxes between them, and the middle may be another
+    // couple's drop, so the line leaves from under one parent, below where the couple's line
+    // comes into that box: the parent nearer the children (`near`, their centre; the right one
+    // when folded), else the other when another family already drops there.
+    let drop_options = |parents: &[usize], near: Option<f64>| match parents {
+        [p] => vec![(boxes[*p].x + BOX_WIDTH / 2.0, boxes[*p].y + height)],
         [p, q] => {
             let (l, r) = if boxes[*p].x < boxes[*q].x {
                 (&boxes[*p], &boxes[*q])
             } else {
                 (&boxes[*q], &boxes[*p])
             };
-            let adjacent = clear_between(&boxes, l, r);
-            let x = (l.x + l.width + r.x) / 2.0;
-            Some((x, if adjacent { mid_y(l) } else { l.y + height }))
+            if clear_between(&boxes, l, r) {
+                return vec![((l.x + l.width + r.x) / 2.0, mid_y(l))];
+            }
+            let left = (l.x + l.width * 0.75, l.y + height);
+            let right = (r.x + r.width * 0.25, r.y + height);
+            if near.is_some_and(|n| (n - left.0).abs() < (n - right.0).abs()) {
+                vec![left, right]
+            } else {
+                vec![right, left]
+            }
+        }
+        _ => Vec::new(),
+    };
+    // Each family's drop, worked out before any line so no two families (drawn ones first, in
+    // order, then folded ones) share one, and each fold toggle sits on its family's.
+    let mut drops: BTreeMap<Vec<usize>, (f64, f64)> = BTreeMap::new();
+    let mut taken: Vec<(f64, f64)> = Vec::new();
+    let families = block.rels.iter().filter_map(|rel| match rel {
+        Rel::Family { parents, children } if !children.is_empty() => {
+            let sum: f64 = children
+                .iter()
+                .map(|(c, _)| boxes[*c].x + BOX_WIDTH / 2.0)
+                .sum();
+            Some((parents, Some(sum / children.len() as f64)))
         }
         _ => None,
-    };
+    });
+    let folded = block
+        .marks
+        .iter()
+        .filter(|m| matches!(m.fold, Fold::Children(_)))
+        .map(|m| (&m.at, None));
+    for (parents, near) in families.chain(folded) {
+        let mut key = parents.clone();
+        key.sort_unstable();
+        if drops.contains_key(&key) {
+            continue;
+        }
+        let options = drop_options(parents, near);
+        // Families on the same row whose drops are closer than a toggle would overlap.
+        let row = boxes[parents[0]].y;
+        let free = |&(x, _): &(f64, f64)| {
+            !taken
+                .iter()
+                .any(|&(tx, ty)| ty == row && (tx - x).abs() < TOGGLE_SIZE)
+        };
+        let Some(&drop) = options.iter().find(|o| free(o)).or(options.first()) else {
+            continue;
+        };
+        taken.push((drop.0, row));
+        drops.insert(key, drop);
+    }
     // Where each child's line comes into the top of their box.
     let mut entry_x: BTreeMap<usize, f64> = BTreeMap::new();
     for rel in &block.rels {
@@ -1444,7 +1493,9 @@ fn finish(tree: &Tree, home: Id, opts: &LayoutOptions, block: Block) -> Layout {
                 lines.push(Connector { kind, points });
             }
             Rel::Family { parents, children } => {
-                let Some((ax, ay)) = drop_of(parents) else {
+                let mut key = parents.clone();
+                key.sort_unstable();
+                let Some(&(ax, ay)) = drops.get(&key) else {
                     continue;
                 };
                 let child_top = children
@@ -1550,17 +1601,28 @@ fn finish(tree: &Tree, home: Id, opts: &LayoutOptions, block: Block) -> Layout {
         }
     }
 
-    // Fold toggles: a family's just under where its child line leaves the parents, a person's
-    // parents' on the line into the top of their box.
+    // Fold toggles: a family's just under where its child line leaves the parents (a folded
+    // family's joined to them by the start of that line), a person's parents' on the line into
+    // the top of their box.
     let r = TOGGLE_SIZE / 2.0;
-    let mut toggles: Vec<Toggle> = block
+    let mut toggles: Vec<(Toggle, Option<Connector>)> = block
         .marks
         .iter()
         .filter_map(|m| {
+            let mut stub = None;
             let (x, y) = match m.fold {
                 Fold::Children(_) => {
-                    let (x, _) = drop_of(&m.at)?;
-                    (x, boxes[m.at[0]].y + height + r + 1.0)
+                    let mut key = m.at.clone();
+                    key.sort_unstable();
+                    let &(x, ay) = drops.get(&key)?;
+                    let y = boxes[m.at[0]].y + height + r + 1.0;
+                    if !m.open && y - r > ay {
+                        stub = Some(Connector {
+                            kind: LineKind::Child,
+                            points: vec![(x, ay), (x, y - r)],
+                        });
+                    }
+                    (x, y)
                 }
                 Fold::Parents(_) => {
                     let b = &boxes[m.at[0]];
@@ -1571,18 +1633,26 @@ fn finish(tree: &Tree, home: Id, opts: &LayoutOptions, block: Block) -> Layout {
                     (x, b.y - r - 1.0)
                 }
             };
-            Some(Toggle {
+            let toggle = Toggle {
                 fold: m.fold.clone(),
                 x,
                 y,
                 open: m.open,
                 count: m.count,
                 person: boxes[m.at[0]].person,
-            })
+            };
+            Some((toggle, stub))
         })
         .collect();
-    toggles.sort_by(|a, b| a.fold.cmp(&b.fold));
-    toggles.dedup_by(|a, b| a.fold == b.fold);
+    toggles.sort_by(|a, b| a.0.fold.cmp(&b.0.fold));
+    toggles.dedup_by(|a, b| a.0.fold == b.0.fold);
+    let mut toggles: Vec<Toggle> = toggles
+        .into_iter()
+        .map(|(t, stub)| {
+            lines.extend(stub);
+            t
+        })
+        .collect();
 
     // Make room for toggles above the top row.
     let mut boxes = boxes;
