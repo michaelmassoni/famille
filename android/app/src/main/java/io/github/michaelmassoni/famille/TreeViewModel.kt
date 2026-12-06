@@ -18,6 +18,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.michaelmassoni.famille.core.FamilleException
 import io.github.michaelmassoni.famille.core.BoxRole
 import io.github.michaelmassoni.famille.core.ConflictInfo
+import io.github.michaelmassoni.famille.core.DisplaySettings
 import io.github.michaelmassoni.famille.core.FoldToggle
 import io.github.michaelmassoni.famille.core.History
 import io.github.michaelmassoni.famille.core.LayoutOptions
@@ -73,6 +74,10 @@ data class TreeState(
     val conflicts: List<ConflictInfo>? = null,
     /** Why the last save failed, until a save succeeds. */
     val saveError: String? = null,
+    /** Per device: whether boxes show relationship labels and photos. */
+    val options: LayoutOptions? = null,
+    /** The tree's own settings for names and colours, saved in the file. */
+    val display: DisplaySettings? = null,
     /** The open file. */
     val file: Uri? = null,
 ) {
@@ -192,7 +197,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
             session?.close()
             session = s
             file = uri
-            options = s.defaultOptions()
+            options = s.defaultOptions().copy(showLabels = prefs.getBoolean(SHOW_LABELS, false))
             folds = prefs.getString(FOLDS + uri, null)?.lines()?.filter { it.isNotBlank() }.orEmpty()
         }
         _pages.value = listOf(Page.Tree)
@@ -569,9 +574,30 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                         ?.use { it.readBytes() }
                 }.getOrNull()
             } ?: return@launch post("The picture couldn't be read")
-            edit { it.setPhoto(person, bytes); null }
+            edit {
+                it.setPhoto(person, bytes)
+                // A new photo should be seen, as on the desktop.
+                options = options?.copy(showPhotos = true)
+                null
+            }
         }
     }
+
+    // ---- Tree options ---------------------------------------------------------------------
+
+    /** Shows or hides relationship labels and photos on this device. */
+    fun setOptions(new: LayoutOptions) {
+        prefs.edit { putBoolean(SHOW_LABELS, new.showLabels) }
+        viewModelScope.launch {
+            withContext(core) {
+                options = new
+                refresh(anchor = _state.value.focus)
+            }
+        }
+    }
+
+    /** Changes how the tree's boxes show names and colours: an undoable edit, saved in the file. */
+    fun setDisplay(display: DisplaySettings) = edit { it.setDisplaySettings(display); null }
 
     fun undo() = edit { s -> s.undo()?.let { "Undid: $it" } }
 
@@ -612,6 +638,8 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
                     focused = focused,
                     photos = photos,
                     history = s.history(),
+                    options = opts,
+                    display = s.displaySettings(),
                 )
             }
         }
@@ -633,6 +661,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
         private const val LAST_FILE = "last-file"
         private const val RECENT = "recent-files"
         private const val FOLDS = "folds:"
+        private const val SHOW_LABELS = "show-labels"
         private const val MAX_RECENT = 10
         private const val SAVE_DELAY_MS = 1500L
 

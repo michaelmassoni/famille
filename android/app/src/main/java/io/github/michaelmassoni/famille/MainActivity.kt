@@ -89,6 +89,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -209,6 +210,7 @@ private fun TreeScreen(
     val openFile = { picker.launch(arrayOf("application/vnd.famille+zip", "application/vnd.bloodline+zip", "application/zip", "*/*")) }
     var newName by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingName by rememberSaveable { mutableStateOf("") }
+    var showOptions by rememberSaveable { mutableStateOf(false) }
     val creator = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.famille+zip"),
     ) { uri -> uri?.let { model.create(pendingName, it) } }
@@ -268,6 +270,9 @@ private fun TreeScreen(
                         UndoRedo(model, state)
                         IconButton(onClick = model::goHome) {
                             Icon(Icons.Filled.Home, contentDescription = "Home person")
+                        }
+                        IconButton(onClick = { showOptions = true }) {
+                            Icon(painterResource(R.drawable.ic_tune), contentDescription = "Tree options")
                         }
                     }
                 },
@@ -331,6 +336,10 @@ private fun TreeScreen(
                 }
             }
         }
+    }
+
+    if (showOptions && state.layout != null) {
+        TreeOptionsSheet(model, state, choices, onDismiss = { showOptions = false })
     }
 
     newName?.let { name ->

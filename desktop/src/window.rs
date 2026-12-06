@@ -6,29 +6,16 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use famille_core::describe::{COLOUR_BYS, NAME_SHOWS};
 use famille_core::edit::{EditError, Editor, IdSource, Relative};
 use famille_core::layout::{self, LayoutOptions};
 use famille_core::merge::{self, Conflict, Pick};
-use famille_core::model::{ColourBy, Gender, Id, NameShow, Person, Settings, Timestamp, Tree};
+use famille_core::model::{Gender, Id, Person, Settings, Timestamp, Tree};
 use famille_core::{describe, file, svg, sync};
 use gtk::{gio, glib};
 
 use crate::canvas::Canvas;
 use crate::sidebar;
-
-/// The tree's name and colour settings, in the order the options popover lists them.
-const NAME_SHOWS: [(&str, NameShow); 4] = [
-    ("Current names", NameShow::Now),
-    ("Birth names", NameShow::Birth),
-    ("Current, then birth", NameShow::NowAndBirth),
-    ("Birth, then current", NameShow::BirthAndNow),
-];
-const COLOUR_BYS: [(&str, ColourBy); 4] = [
-    ("Gender", ColourBy::Gender),
-    ("Living or deceased", ColourBy::Living),
-    ("Colour label", ColourBy::Colour),
-    ("None", ColourBy::None),
-];
 
 /// Tree options for how boxes show names and colours.
 struct DisplayRows {

@@ -3,7 +3,8 @@
 //! does what the desktop does.
 
 use famille_core::describe::{
-    self, DATE_KEPT_AS_TEXT, GENDERS, PARENT_KINDS, PARTNERSHIP_KINDS, date_text,
+    self, COLOUR_BYS, DATE_KEPT_AS_TEXT, GENDERS, NAME_SHOWS, PARENT_KINDS, PARTNERSHIP_KINDS,
+    date_text,
 };
 use famille_core::edit::{self, EditError, Relative};
 use famille_core::index::Index;
@@ -306,6 +307,22 @@ pub struct Choices {
     pub parent_kinds: Vec<String>,
     pub colours: Vec<String>,
     pub date_hint: String,
+    /// The tree options: which names boxes show, and what colours them.
+    pub name_shows: Vec<String>,
+    pub colour_bys: Vec<String>,
+}
+
+/// The tree's settings for how boxes show names and colours (`format.md`, `settings`). Stored in
+/// the file, so every device shows the tree the same way; changing them is an undoable edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct DisplaySettings {
+    /// An index into [`Choices::name_shows`].
+    pub names: u32,
+    pub surname_first: bool,
+    pub middle_names: bool,
+    pub nicknames: bool,
+    /// An index into [`Choices::colour_bys`].
+    pub colour_by: u32,
 }
 
 #[uniffi::export]
@@ -322,6 +339,8 @@ pub fn choices() -> Choices {
         parent_kinds: PARENT_KINDS.iter().map(|(n, _)| (*n).to_owned()).collect(),
         colours,
         date_hint: describe::DATE_HINT.to_owned(),
+        name_shows: NAME_SHOWS.iter().map(|(n, _)| (*n).to_owned()).collect(),
+        colour_bys: COLOUR_BYS.iter().map(|(n, _)| (*n).to_owned()).collect(),
     }
 }
 
@@ -756,6 +775,46 @@ impl Session {
             .map_err(edit_error)
     }
 
+    pub fn display_settings(&self) -> DisplaySettings {
+        let st = self.state();
+        let s = &st.editor.tree().settings;
+        DisplaySettings {
+            names: NAME_SHOWS
+                .iter()
+                .position(|(_, n)| *n == s.names.show)
+                .unwrap_or(0) as u32,
+            surname_first: !s.names.given_first,
+            middle_names: s.names.middle_names,
+            nicknames: s.names.nicknames,
+            colour_by: COLOUR_BYS
+                .iter()
+                .position(|(_, c)| *c == s.colour_by)
+                .unwrap_or(0) as u32,
+        }
+    }
+
+    /// Changes the tree's name and colour settings; nothing happens (no undo step) when they
+    /// are unchanged.
+    pub fn set_display_settings(&self, display: DisplaySettings) -> Result<(), FamilleError> {
+        let mut st = self.state();
+        let mut s = st.editor.tree().settings.clone();
+        let (Some((_, show)), Some((_, colour_by))) = (
+            NAME_SHOWS.get(display.names as usize),
+            COLOUR_BYS.get(display.colour_by as usize),
+        ) else {
+            return Err(edit_error(EditError::NoSuchRecord));
+        };
+        s.names.show = *show;
+        s.names.given_first = !display.surname_first;
+        s.names.middle_names = display.middle_names;
+        s.names.nicknames = display.nicknames;
+        s.colour_by = *colour_by;
+        if s == st.editor.tree().settings {
+            return Ok(());
+        }
+        st.editor.update_settings(s).map_err(edit_error)
+    }
+
     pub fn history(&self) -> History {
         let st = self.state();
         History {
@@ -935,6 +994,54 @@ mod tests {
         assert!(!s.has_person(friend));
         assert!(matches!(
             s.set_photo(me, b"not a picture".to_vec()),
+            Err(FamilleError::Edit { .. })
+        ));
+    }
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+    use crate::LayoutOptions;
+
+    #[test]
+    fn display_settings_round_trip_and_redraw_boxes() {
+        let s = Session::create("T".into(), None);
+        let me = s.home_person().unwrap();
+        s.set_text(me.clone(), TextField::Given, "Jane".into())
+            .unwrap();
+        s.set_text(me.clone(), TextField::Surname, "Hale".into())
+            .unwrap();
+        let c = choices();
+        let d = s.display_settings();
+        assert_eq!(c.name_shows[d.names as usize], "Current names");
+        assert_eq!(c.colour_bys[d.colour_by as usize], "Gender");
+        assert!(!d.surname_first && d.middle_names && !d.nicknames);
+
+        // Unchanged settings add no undo step.
+        let undo = s.history().undo;
+        s.set_display_settings(d).unwrap();
+        assert_eq!(s.history().undo, undo);
+
+        let changed = DisplaySettings {
+            surname_first: true,
+            colour_by: 3,
+            ..d
+        };
+        s.set_display_settings(changed).unwrap();
+        assert_eq!(s.display_settings(), changed);
+        let opts = LayoutOptions {
+            show_labels: false,
+            show_photos: false,
+        };
+        let l = s.layout(me.clone(), opts, Vec::new()).unwrap();
+        assert!(l.boxes[0].name_lines[0].starts_with("Hale"));
+        assert_eq!(l.boxes[0].fill, crate::BoxFill::Plain);
+
+        assert!(s.undo().is_some());
+        assert_eq!(s.display_settings(), d);
+        assert!(matches!(
+            s.set_display_settings(DisplaySettings { names: 9, ..d }),
             Err(FamilleError::Edit { .. })
         ));
     }
