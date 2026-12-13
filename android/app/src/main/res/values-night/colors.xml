@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#262b4a</color>
+    <color name="icon_background">@color/icon_background_dark</color>
+    <drawable name="ic_launcher_foreground">@drawable/ic_launcher_fan_dark</drawable>
 </resources>
