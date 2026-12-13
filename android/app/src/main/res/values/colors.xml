@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#fdf0df</color>
+    <!-- The two cards of the app icon (desktop/data/icons and docs/icon/famille-dark.svg). -->
+    <color name="icon_background_light">#fdf0df</color>
+    <color name="icon_background_dark">#262b4a</color>
+    <!-- The icon that matches the system: light, or dark under values-night. -->
+    <color name="icon_background">@color/icon_background_light</color>
+    <drawable name="ic_launcher_foreground">@drawable/ic_launcher_fan_light</drawable>
 </resources>

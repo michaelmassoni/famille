@@ -144,6 +144,15 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
     private val _pages = MutableStateFlow<List<Page>>(listOf(Page.Tree))
     val pages: StateFlow<List<Page>> = _pages.asStateFlow()
 
+    private val _settings = MutableStateFlow(false)
+
+    /** Whether the Settings page is open, over whatever else is showing. */
+    val settings: StateFlow<Boolean> = _settings.asStateFlow()
+
+    fun showSettings(open: Boolean) {
+        _settings.value = open
+    }
+
     init {
         loadRecent()
     }
@@ -163,6 +172,7 @@ class TreeViewModel(app: Application) : AndroidViewModel(app) {
      * next time; files opened from another app (a VIEW intent) usually can't be.
      */
     fun open(uri: Uri, persist: Boolean = true) {
+        _settings.value = false
         _state.update { it.copy(loading = true) }
         viewModelScope.launch {
             saveNow()

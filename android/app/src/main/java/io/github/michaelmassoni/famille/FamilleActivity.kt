@@ -100,7 +100,7 @@ import io.github.michaelmassoni.famille.core.ConflictInfo
 import io.github.michaelmassoni.famille.core.choices
 import kotlinx.coroutines.flow.filter
 
-class MainActivity : ComponentActivity() {
+class FamilleActivity : ComponentActivity() {
     private val model: TreeViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { model.open(it) }
+        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { model.open(it) } // closes Settings too
     }
 
     /** Back in the foreground: bring in anything another device changed meanwhile. */
@@ -128,6 +128,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         model.saveNow()
+        // A new app icon, chosen in Settings, is applied off screen: switching it closes the task.
+        if (!isChangingConfigurations) AppIcon.applyPending(this)
     }
 }
 
@@ -153,15 +155,19 @@ fun FamilleScreen(model: TreeViewModel) {
     val recent by model.recent.collectAsStateWithLifecycle()
     val choices = remember { choices() }
     val snackbar = remember { SnackbarHostState() }
+    val settings by model.settings.collectAsStateWithLifecycle()
 
-    LaunchedEffect(state.message) {
+    // Messages wait while Settings covers the tree, where they are shown.
+    LaunchedEffect(state.message, settings) {
+        if (settings) return@LaunchedEffect
         state.message?.let {
             model.messageShown()
             snackbar.showSnackbar(it)
         }
     }
     // Someone the drawing can't reach by opening folds (search, a picker).
-    LaunchedEffect(state.offerHome) {
+    LaunchedEffect(state.offerHome, settings) {
+        if (settings) return@LaunchedEffect
         val person = state.offerHome ?: return@LaunchedEffect
         model.offerHomeShown()
         val result = snackbar.showSnackbar(
@@ -171,14 +177,15 @@ fun FamilleScreen(model: TreeViewModel) {
         )
         if (result == SnackbarResult.ActionPerformed) model.makeHome(person)
     }
-    BackHandler(enabled = pages.size > 1) { model.back() }
+    BackHandler(enabled = pages.size > 1 && !settings) { model.back() }
+    BackHandler(enabled = settings) { model.showSettings(false) }
 
     // The picker slides over the tree, which stays where it was underneath.
     val pick = pages.lastOrNull() as? Page.Pick
     var shownPick by remember { mutableStateOf(pick) }
     if (pick != null) shownPick = pick
     Box(Modifier.fillMaxSize()) {
-        TreeScreen(model, state, pages, recent, choices, snackbar)
+        TreeScreen(model, state, pages, recent, choices, snackbar, onSettings = { model.showSettings(true) })
         AnimatedVisibility(
             visible = pick != null,
             enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 6 } +
@@ -187,6 +194,16 @@ fun FamilleScreen(model: TreeViewModel) {
                 fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
         ) {
             shownPick?.let { PickerScreen(model, it) }
+        }
+        // Settings slide over everything in the same way.
+        AnimatedVisibility(
+            visible = settings,
+            enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 6 } +
+                fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+            exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 6 } +
+                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+        ) {
+            SettingsScreen(onBack = { model.showSettings(false) })
         }
     }
 
@@ -202,6 +219,7 @@ private fun TreeScreen(
     recent: List<RecentTree>,
     choices: Choices,
     snackbar: SnackbarHostState,
+    onSettings: () -> Unit,
 ) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { model.open(it) }
@@ -260,6 +278,7 @@ private fun TreeScreen(
                         onOpen = { model.open(it, persist = false) },
                         onOpenFile = openFile,
                         onNew = { newName = "" },
+                        onSettings = onSettings,
                     )
                 },
                 actions = {
@@ -368,6 +387,7 @@ private fun TreeSwitcher(
     onOpen: (Uri) -> Unit,
     onOpenFile: () -> Unit,
     onNew: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -422,6 +442,8 @@ private fun TreeSwitcher(
             if (recent.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
             DropdownMenuItem(text = { Text("Open…") }, onClick = { open = false; onOpenFile() })
             DropdownMenuItem(text = { Text("New family tree…") }, onClick = { open = false; onNew() })
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            DropdownMenuItem(text = { Text("Settings") }, onClick = { open = false; onSettings() })
         }
     }
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The light icon, whatever the system's theme (Settings, App icon). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/icon_background_light" />
+    <foreground android:drawable="@drawable/ic_launcher_fan_light" />
+    <monochrome android:drawable="@drawable/ic_launcher_fan_light" />
+</adaptive-icon>

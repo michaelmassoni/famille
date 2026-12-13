@@ -10,14 +10,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Famille">
 
+        <!-- Started from the launcher through one of the aliases below, which give it its icon. -->
         <activity
-            android:name=".MainActivity"
+            android:name=".FamilleActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- Open .famille files from a file manager or a sync app. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -29,5 +26,44 @@
                 <data android:mimeType="application/vnd.bloodline+zip" />
             </intent-filter>
         </activity>
+
+        <!--
+            The launcher entries, one per app icon (Settings, App icon; see AppIcon.kt). Exactly one
+            is enabled. The first keeps the name the launcher entry had before there was a choice,
+            so icons already on home screens survive the update.
+        -->
+        <activity-alias
+            android:name=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:targetActivity=".FamilleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherLight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_light"
+            android:targetActivity=".FamilleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_dark"
+            android:targetActivity=".FamilleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>
