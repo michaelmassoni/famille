@@ -9,10 +9,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The desktop app needs newer GTK and libadwaita than Ubuntu ships; the flake's dev
       # shell provides them (and the same Rust toolchain used locally).
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
       - uses: Swatinem/rust-cache@v2
       - run: nix develop -c cargo fmt --all --check
       - run: nix develop -c cargo clippy --workspace --all-targets -- -D warnings
@@ -23,8 +23,8 @@ jobs:
   package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
       - run: nix build .#desktop -L
       - name: Launch the app and screenshot it
         run: |
@@ -38,12 +38,12 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The Nix Android SDK, NDK and Rust targets do not fit beside the runner's preinstalled
       # toolchains, so drop the ones we never use.
       - name: Free disk space
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /opt/microsoft /usr/share/swift
           df -h /
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
       - run: nix develop .#android -c sh -c 'cd android && gradle --no-daemon assembleDebug lintDebug'
