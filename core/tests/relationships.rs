@@ -84,3 +84,35 @@ fn labels_from_other_people() {
         assert_eq!(f.label(focus, who), want, "{who} from {focus}'s view");
     }
 }
+
+#[test]
+fn deceased_people_are_late() {
+    let mut f = fixture();
+    for who in [
+        "Al", "Hal", "Cody", "Nix", "Pia", "Una", "Erin", "Xena", "Ulf", "Ann", "Hugo", "Mary",
+    ] {
+        f.die(who);
+    }
+    for (focus, who, want) in [
+        ("Me", "Al", "late grandfather"),
+        ("Me", "Hal", "late half-uncle"),
+        ("Me", "Cody", "late first cousin once removed"),
+        ("Me", "Nix", "sibling's late child"),
+        ("Me", "Ulf", "late uncle by marriage"),
+        ("Me", "Ann", "late aunt"),
+        ("Me", "Cara", "first cousin"),
+        ("Me", "Hugo", "late husband"),
+        ("Me", "Mary", "late mother"),
+        // Relatives along a chain don't get "late", only the person labelled.
+        ("Me", "Pia", "husband's late aunt"),
+        ("Me", "Una", "aunt's husband's late mother"),
+        // An ex who died keeps "ex-" only after a divorce, separation or annulment.
+        ("Me", "Erin", "father's late ex-wife"),
+        ("Me", "Xena", "husband's late partner"),
+        ("Kim", "Me", "mother"),
+        ("Me", "Me", "home"),
+        ("Me", "Uma", "not related"),
+    ] {
+        assert_eq!(f.label(focus, who), want, "{who} from {focus}'s view");
+    }
+}

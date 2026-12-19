@@ -231,7 +231,7 @@ impl<'a> Relations<'a> {
         }
 
         if let Some((_, p)) = tree.partnership_between(focus, target) {
-            let late = p.current && tree.person(target).is_some_and(Person::is_deceased);
+            let late = ended_by_death(tree, target, p.current, p.kind);
             return Relationship::Partner {
                 current: p.current,
                 kind: p.kind,
@@ -377,7 +377,7 @@ impl<'a> Relations<'a> {
         Some(Relationship::Partner {
             current: p.current,
             kind: p.kind,
-            late: p.current && self.tree.person(b).is_some_and(Person::is_deceased),
+            late: ended_by_death(&self.tree, b, p.current, p.kind),
         })
     }
 
@@ -566,8 +566,8 @@ fn partner_word(
     );
     let spouse = || g("wife", "husband", "spouse");
     if late {
-        let base = if married { spouse() } else { "partner".into() };
-        return format!("late {base}");
+        // No "ex-": the partnership ended with a death. `describe` adds "late" for the target.
+        return if married { spouse() } else { "partner".into() };
     }
     if !current {
         let base = if married { spouse() } else { "partner".into() };
@@ -599,8 +599,39 @@ fn figure_word(tree: &Tree, t: Id, kind: ParentKind, description: &str, parent: 
     }
 }
 
-/// English wording of a relationship, from the home person's point of view.
+/// Whether a partnership with `person` counts as ended by their death rather than as a former
+/// one: they have died, and it is current or didn't end in divorce, separation or annulment.
+fn ended_by_death(tree: &Tree, person: Id, current: bool, kind: Option<PartnershipKind>) -> bool {
+    let broke_up = matches!(
+        kind,
+        Some(PartnershipKind::Divorced | PartnershipKind::Separated | PartnershipKind::Annulled)
+    );
+    tree.person(person).is_some_and(Person::is_deceased) && (current || !broke_up)
+}
+
+/// English wording of a relationship, from the home person's point of view, with "late" before
+/// the target's own word when they have died: "late grandfather", "uncle's late partner".
 pub fn describe(tree: &Tree, focus: Id, rel: &Relationship, target: Id) -> String {
+    let word = wording(tree, focus, rel, target);
+    let dead = tree.person(target).is_some_and(Person::is_deceased);
+    if !dead
+        || matches!(
+            rel,
+            Relationship::Myself | Relationship::ByMarriage | Relationship::Unrelated
+        )
+    {
+        return word;
+    }
+    // The target's own word follows the last possessive: "husband's cousin".
+    let at = word.rfind("'s ").map_or(0, |i| i + 3);
+    if word[at..].starts_with("late ") {
+        return word;
+    }
+    format!("{}late {}", &word[..at], &word[at..])
+}
+
+/// [`describe`] without "late" for the target; relatives along a chain never get it.
+fn wording(tree: &Tree, focus: Id, rel: &Relationship, target: Id) -> String {
     let g = |f: &str, m: &str, n: &str| gendered(tree, target, f, m, n);
     match rel {
         Relationship::Myself => "home".into(),
@@ -632,11 +663,11 @@ pub fn describe(tree: &Tree, focus: Id, rel: &Relationship, target: Id) -> Strin
             format!("{base} by marriage")
         }
         Relationship::PartnerOfRelative { relative, relation } => {
-            let rel_word = describe(tree, focus, relation, *relative);
+            let rel_word = wording(tree, focus, relation, *relative);
             let (current, kind) = tree
                 .partnership_between(*relative, target)
                 .map_or((false, None), |(_, p)| (p.current, p.kind));
-            let late = current && tree.person(target).is_some_and(Person::is_deceased);
+            let late = ended_by_death(tree, target, current, kind);
             format!(
                 "{rel_word}'s {}",
                 partner_word(tree, target, current, kind, late)
@@ -647,7 +678,7 @@ pub fn describe(tree: &Tree, focus: Id, rel: &Relationship, target: Id) -> Strin
                 .partnership_between(focus, *partner)
                 .map_or((true, None), |(_, p)| (p.current, p.kind));
             let pw = partner_word(tree, *partner, current, kind, false);
-            format!("{pw}'s {}", describe(tree, *partner, relation, target))
+            format!("{pw}'s {}", wording(tree, *partner, relation, target))
         }
         Relationship::RelativeOfRelativesPartner {
             relative,
@@ -658,13 +689,13 @@ pub fn describe(tree: &Tree, focus: Id, rel: &Relationship, target: Id) -> Strin
             let (current, kind) = tree
                 .partnership_between(*relative, *partner)
                 .map_or((false, None), |(_, p)| (p.current, p.kind));
-            let late = current && tree.person(*partner).is_some_and(Person::is_deceased);
+            let late = ended_by_death(tree, *partner, current, kind);
             let pw = partner_word(tree, *partner, current, kind, late);
-            let tail = describe(tree, *partner, partner_relation, target);
+            let tail = wording(tree, *partner, partner_relation, target);
             if *relative == focus {
                 format!("{pw}'s {tail}")
             } else {
-                let rw = describe(tree, focus, relation, *relative);
+                let rw = wording(tree, focus, relation, *relative);
                 format!("{rw}'s {pw}'s {tail}")
             }
         }

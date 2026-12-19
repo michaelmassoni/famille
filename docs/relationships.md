@@ -68,7 +68,7 @@ sidebar lists the other.
 |---|---|
 | F's current partner, `kind` married | wife / husband / spouse |
 | F's current partner, other kinds | partner, fiancée / fiancé (engaged) |
-| F's former partner | ex-wife / ex-husband / ex-partner; "late wife / husband" when the partner died during the partnership |
+| F's former partner | ex-wife / ex-husband / ex-partner; "late wife / husband / partner" when the partner has died and the partnership didn't end in divorce, separation or annulment |
 | parent of F's partner | mother-in-law / father-in-law / parent-in-law |
 | sibling of F's partner, or partner of F's sibling | sister-in-law / brother-in-law / sibling-in-law |
 | partner of F's child | daughter-in-law / son-in-law / child-in-law |
@@ -82,6 +82,15 @@ sidebar lists the other.
 In-law and step labels use only current partnerships and partnerships ended by death, unless the
 tree setting "Keep in-laws after divorce" is on. Anyone else connected only through two or more
 marriages is "related by marriage", with the path in the sidebar.
+
+## Deceased people
+
+When T has died (marked deceased, or with a death or burial date), the label's last part gets
+"late": "late grandfather", "late half-sister", "late first cousin once removed". In a chain it
+goes before T's own word, never before the relatives in between: "uncle's late partner",
+"husband's late cousin", "sibling's late child". A partner whose partnership ended in divorce,
+separation or annulment keeps the "ex-": "late ex-wife", "uncle's late ex-husband". The home
+person, "related by marriage" and "not related" never get it.
 
 ## Neutral wording
 

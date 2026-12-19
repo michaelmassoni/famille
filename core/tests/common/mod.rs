@@ -43,6 +43,15 @@ impl Family {
         self
     }
 
+    /// Marks a person as deceased.
+    pub fn die(&mut self, name: &str) -> &mut Self {
+        let id = self.id(name);
+        let mut p = self.e.tree().people[&id].clone();
+        p.deceased = true;
+        self.e.update_person(id, p).unwrap();
+        self
+    }
+
     pub fn id(&self, name: &str) -> Id {
         self.ids[name]
     }
